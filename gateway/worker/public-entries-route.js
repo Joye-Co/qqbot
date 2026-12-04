@@ -4,14 +4,16 @@
 // The visible set and the topic counts are built once per projection revision.
 // An answer with no topicId is filed by its applied classification.
 import { publicRisk, cleanPublicText } from "../../src/dashboard/public-sanitizer.js";
+import { presentPublicText, readNicknameMaps } from "../../src/dashboard/nicknames.js";
 import { redactPublicAccounts } from "../lib/public-accounts.js";
+import { entryStats, topicDetail, topicList } from "../lib/public-entries.js";
 import { isReviewLog } from "../../src/entries/write-sql.js";
 import { json, sqlOf } from "./d1-batch.js";
 import { cached, peekSettled, projectionRevision } from "./projection-cache.js";
 import { publicDay, reportZone } from "./public-day.js";
 import { entryCanonicalPath } from "../lib/entry-permalink.js";
 import { entryPrefixUpper, uniquePrefixedId } from "../lib/id-prefix.js";
-import { entryContributorList } from "./public-projection-route.js";
+import { entryContributorList, nicknames } from "./public-projection-route.js";
 import { filterBySearch, foldSearch } from "../../src/dashboard/search-query.js";
 import { edgeTimed, matchPublicJson, storePublicJson } from "./public-read-cache.js";
 import { UNCLASSIFIED_TOPIC, answerFolder, folderIntro, indexPlacements } from "../../src/entries/topic-place.js";
@@ -21,7 +23,16 @@ const TOPIC_ID = /^[a-z0-9-]{1,40}$/;
 const SOURCE = /^[0-9a-f]{24}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ALLOWED = new Set(["id", "type", "topic", "from", "to", "q", "source", "page", "pageSize"]);
-const clean = (s) => redactPublicAccounts(cleanPublicText(s));
+// Apply account redaction plus nickname pseudonymization when the nickname table is loaded (#20).
+const cleaner = (maps) => (s) => {
+  const base = cleanPublicText(typeof s === "string" ? s : "");
+  return maps ? presentPublicText(base, maps, false) : redactPublicAccounts(base);
+};
+
+// Reuse settled nicknames slot inside another cached() builder without cross-slot waiting (#1319).
+function nicknamesIn(sql, revision) {
+  return peekSettled(sql, "nicknames", revision) ?? readNicknameMaps(sql);
+}
 
 function risky(entry) {
   const bits = [entry.title, entry.conclusion, ...entry.points];
@@ -29,7 +40,8 @@ function risky(entry) {
   return bits.filter(Boolean).some((text) => publicRisk(text));
 }
 
-function project(entries, sourceIds, topics, scope, placements = []) {
+function project(entries, sourceIds, topics, scope, placements = [], maps = undefined) {
+  const clean = cleaner(maps);
   // Own topicId wins; otherwise the applied classification (#1065).
   const indexed = indexPlacements(placements);
   const visible = entries.filter((entry) => entry.status === "published" && (scope === "all" || entry.featured)
@@ -52,9 +64,9 @@ function project(entries, sourceIds, topics, scope, placements = []) {
         sides: entry.discussion.sides.map((side) => ({ label: clean(side.label), reasons: side.reasons.map(clean) })),
         consensus: clean(entry.discussion.consensus),
       } : null,
-      topic: topic ? { id: topic.id, name: topic.name } : null,
+      topic: topic ? { id: topic.id, name: clean(topic.name) } : null,
       step,
-      stepName: step == null ? null : topic.steps[step],
+      stepName: step == null ? null : clean(topic.steps[step]),
       asOf: entry.asOf,
       mayExpire: entry.mayExpire,
       featured: entry.featured,
@@ -165,45 +177,6 @@ async function sourceSet(sql) {
   return new Set(rows.map((row) => row.id));
 }
 
-// #906: answers are the only count. The raw-row counts (qaCount, knowledgeCount, newThisWeek) left with 精华; the
-// origin still sends them until the tunnel is gone.
-function topicList(all, topics) {
-  // #1334: folders plus `unclassifiedCount` are `total`; an intro is never empty.
-  return {
-    total: all.length,
-    unclassifiedCount: all.filter((entry) => !entry.topic).length,
-    items: topics.map((topic) => ({
-      id: topic.id, slug: topic.id, name: topic.name, intro: folderIntro(topic),
-      steps: topic.steps.map((name, index) => ({ index, name, ...(topic.stepIds?.[index] ? { slug: topic.stepIds[index] } : {}), count: all.filter((entry) => entry.topic?.id === topic.id && entry.step === index).length })),
-      entryCount: all.filter((entry) => entry.topic?.id === topic.id).length,
-    })),
-  };
-}
-
-function topicDetail(all, topics, id) {
-  const topic = topics.find((item) => item.id === id);
-  if (!topic) return undefined;
-  const mine = all.filter((entry) => entry.topic?.id === topic.id).map(summary);
-  return {
-    items: [{
-      id: topic.id, name: topic.name, intro: folderIntro(topic),
-      steps: topic.steps.map((name, index) => ({ index, name, ...(topic.stepIds?.[index] ? { slug: topic.stepIds[index] } : {}), entries: mine.filter((entry) => entry.step === index) })),
-      unstepped: mine.filter((entry) => entry.step == null),
-    }],
-  };
-}
-
-function entryStats(all, topics, now = Date.now()) {
-  const since = now - 7 * 24 * 3600_000;
-  const fresh = all.filter((entry) => Date.parse(entry.createdAt) >= since);
-  const updated = all.filter((entry) => Date.parse(entry.createdAt) < since && Date.parse(entry.updatedAt) >= since);
-  const counts = new Map();
-  for (const entry of [...fresh, ...updated]) if (entry.topic) counts.set(entry.topic.id, (counts.get(entry.topic.id) ?? 0) + 1);
-  const hotTopics = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3)
-    .map(([id, count]) => ({ id, name: topics.find((topic) => topic.id === id).name, count }));
-  return { total: all.length, newThisWeek: fresh.length, updatedThisWeek: updated.length, hotTopics };
-}
-
 function finish(response, request) {
   if (request.method !== "HEAD") return response;
   return new Response(null, { status: response.status, headers: response.headers });
@@ -287,7 +260,7 @@ async function placementsFor(sql, entries) {
  * `project()` keeps a related id only when that row is in the same batch and visible.
  * Load those rows too, or `?id=` would drop links the list still shows (#1759).
  */
-async function projectWithRelated(sql, rows, topics, scope) {
+async function projectWithRelated(sql, rows, topics, scope, maps) {
   const have = new Set(rows.map((row) => row.id));
   const related = [];
   for (const row of rows) for (const id of row.relatedIds) if (!have.has(id) && !related.includes(id)) related.push(id);
@@ -300,7 +273,7 @@ async function projectWithRelated(sql, rows, topics, scope) {
     merged.push(row);
   }
   const [sources, placements] = await Promise.all([sourcesFor(sql, merged), placementsFor(sql, merged)]);
-  return project(merged, sources, topics, scope, placements);
+  return project(merged, sources, topics, scope, placements, maps);
 }
 
 /**
@@ -313,31 +286,31 @@ async function projectWithRelated(sql, rows, topics, scope) {
 async function findPublicEntry(sql, revision, queryId) {
   const warm = peekSettled(sql, "public-entries", revision);
   if (warm) return entryFromVisible((await warm).all, queryId);
-  const [topics, scope, exactRows] = await Promise.all([
-    loadTopics(sql), scopeOf(sql), loadEntries(sql, undefined, [queryId]),
+  const [topics, scope, exactRows, maps] = await Promise.all([
+    loadTopics(sql), scopeOf(sql), loadEntries(sql, undefined, [queryId]), nicknames(sql, revision),
   ]);
   if (exactRows.length) {
-    const visible = await projectWithRelated(sql, exactRows, topics, scope);
+    const visible = await projectWithRelated(sql, exactRows, topics, scope, maps);
     const hit = visible.find((entry) => entry.id === queryId);
     if (hit) return hit;
   }
   const ids = await entryIdsByPrefix(sql, queryId);
   if (!ids.length) return undefined;
-  return entryFromVisible(await projectWithRelated(sql, await loadEntriesByIds(sql, ids), topics, scope), queryId);
+  return entryFromVisible(await projectWithRelated(sql, await loadEntriesByIds(sql, ids), topics, scope, maps), queryId);
 }
 
 /** The entries a visitor sees, with their topics, built once per projection revision.
  *  `?id=` does not call this (#1759). */
 function visibleSet(sql, revision) {
   return cached(sql, "public-entries", revision, async () => {
-    const [entries, topics, sources, scope, placements] = await Promise.all([
-      loadEntries(sql, "published"), loadTopics(sql), sourceSet(sql), scopeOf(sql), loadPlacements(sql),
+    const [entries, topics, sources, scope, placements, maps] = await Promise.all([
+      loadEntries(sql, "published"), loadTopics(sql), sourceSet(sql), scopeOf(sql), loadPlacements(sql), nicknamesIn(sql, revision),
     ]);
-    const all = project(entries, sources, topics, scope, placements);
+    const all = project(entries, sources, topics, scope, placements, maps);
     // Folded once per revision. Search must not NFKC the whole set on every request (#1657).
     const search = new Map();
     for (const entry of all) search.set(entry, [entry.title, entry.conclusion, ...entry.points].map(foldSearch));
-    return { all, topics, search };
+    return { all, topics, search, maps };
   });
 }
 
@@ -374,21 +347,22 @@ export async function handlePublicEntries(request, env, ctx) {
       }
     }
     const revision = await projectionRevision(sql, ["messages", "entries", "topics", "meta"]);
-    const { all, topics, search } = await visibleSet(sql, revision);
+    const { all, topics, search, maps } = await visibleSet(sql, revision);
+    const clean = cleaner(maps);
     if (path === "/api/public/entry-stats") {
       if ([...url.searchParams.keys()].length) return finish(json(400, { error: "参数无效" }), request);
-      return finish(json(200, entryStats(all, topics)), request);
+      return finish(json(200, entryStats(all, topics, Date.now(), clean)), request);
     }
     if (path === "/api/public/topics") {
       const keys = [...url.searchParams.keys()];
       if (keys.some((key) => key !== "id") || url.searchParams.getAll("id").length > 1) return finish(json(400, { error: "参数无效" }), request);
       if (!url.searchParams.has("id")) {
-        const res = json(200, topicList(all, topics));
+        const res = json(200, topicList(all, topics, clean, folderIntro));
         const pending = storePublicJson(ctx, topicsEdge, res);
         if (pending) await pending;
         return finish(edgeTimed(res, topicsEdge?.state ?? "bypass", topicsEdge?.ms ?? 0), request);
       }
-      const detail = topicDetail(all, topics, url.searchParams.get("id"));
+      const detail = topicDetail(all, topics, url.searchParams.get("id"), clean, folderIntro, summary);
       return finish(json(detail ? 200 : 404, detail ?? { error: "专题不存在" }), request);
     }
     const query = parseQuery(url.searchParams);
@@ -415,4 +389,4 @@ export async function handlePublicEntries(request, env, ctx) {
   }
 }
 
-export { ENTRY_TYPES, loadEntries, loadPlacements, loadTopics, parseQuery, project, sourceSet };
+export { ENTRY_TYPES, entryStats, loadEntries, loadPlacements, loadTopics, parseQuery, project, sourceSet, topicDetail, topicList };
