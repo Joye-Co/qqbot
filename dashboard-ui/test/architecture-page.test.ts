@@ -1,4 +1,4 @@
-/** /about/architecture (#1062): route registration, public access, prerender shell, sections shown without a scroll reveal. */
+/** /about/architecture: public access, prerender shell, current VPS facts, and crawlable sections. */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -7,36 +7,28 @@ import { isSpaDocument, SPA_ROUTES } from '../../gateway/lib/spa-routes.js'
 import { SITEMAP_PAGES } from '../../gateway/worker/sitemap.js'
 import { architectureDocument, ARCHITECTURE_PAGE, ARCHITECTURE_TITLE } from '../architecture-shell.ts'
 import {
-  AI_BOT_COUNT, ARCHITECTURE_PATH, BOT_ROLES, CORE_IDEAS, ENTRY_CARDS, FLYWHEEL_STEPS, LAYERS, MESSAGE_FLOW_STEPS, PIPELINE_STEPS,
-  PRODUCTION_WORKER_NAMES, RELEASE_ENVS, SECTIONS, TAKEAWAYS, WORKER_CARDS, heroStats,
+  AI_BOT_COUNT, ARCHITECTURE_PATH, BOT_ROLES, CORE_IDEAS, ENTRY_CARDS, FLYWHEEL_STEPS, LAYERS, MESSAGE_FLOW_STEPS,
+  NODE_PROCESS_NAMES, PIPELINE_STEPS, PRODUCTION_SERVICE_NAMES, RELEASE_ENVS, SANDBOX_SERVICE_NAME, SECTIONS,
+  SERVICE_CARDS, TAKEAWAYS, heroStats,
 } from '../src/public/architecture-data.ts'
 import { documentTitle, parseRoute } from '../src/public/route.ts'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const SITE = 'https://example.com'
 
-function productionWorkerName(text: string): string | undefined {
-  const prod = text.match(/"production"\s*:\s*\{[\s\S]*?"name"\s*:\s*"([^"]+)"/)?.[1]
-  if (prod) return prod
-  const top = text.match(/^\s*"name"\s*:\s*"([^"]+)"/m)?.[1]
-  return top && !top.endsWith('-staging') ? top : undefined
-}
+const VPS_SERVICES = [
+  { name: 'qqbot-app', file: 'deploy/vps/qqbot-app@.service', entry: 'src/server/qqbot-app.ts' },
+  { name: 'qqbot-connector', file: 'deploy/vps/qqbot-connector@.service', entry: 'src/server/qqbot-connector.ts' },
+  { name: SANDBOX_SERVICE_NAME, file: 'deploy/vps/qqbot-sandboxd.service', entry: '' },
+] as const
 
-function productionWorkerNames(): string[] {
-  const configs = [
-    'gateway/wrangler.example.jsonc',
-    'connector/wrangler.example.jsonc',
-    'group-agent/wrangler.example.jsonc',
-    'monitor/wrangler.example.jsonc',
-    'content-webhook/wrangler.example.jsonc',
-    'scheduler/wrangler.example.jsonc',
-    'reports/wrangler.example.jsonc',
-  ]
-  return configs.map(file => {
-    const name = productionWorkerName(fs.readFileSync(path.join(REPO, file), 'utf8'))
-    assert.ok(name, file)
-    return name!
-  }).sort()
+function productionServiceNames(): string[] {
+  return VPS_SERVICES.map(({ name, file, entry }) => {
+    const text = fs.readFileSync(path.join(REPO, file), 'utf8')
+    if (entry) assert.ok(text.includes(entry), `${file} starts ${entry}`)
+    if (name === SANDBOX_SERVICE_NAME) assert.match(text, /SANDBOX_RUNTIME=runsc/)
+    return name
+  })
 }
 
 test('route: /about/architecture is a public page in SPA_ROUTES, SITEMAP_PAGES and the UI router', () => {
@@ -47,10 +39,11 @@ test('route: /about/architecture is a public page in SPA_ROUTES, SITEMAP_PAGES a
   assert.ok(SITEMAP_PAGES.includes(ARCHITECTURE_PATH))
 })
 
-test('figures: hero numbers come from wrangler production names and the page lists', () => {
-  assert.deepEqual([...PRODUCTION_WORKER_NAMES].sort(), productionWorkerNames())
-  const stats = heroStats({ workerCount: PRODUCTION_WORKER_NAMES.length, entryCount: ENTRY_CARDS.length, aiBotCount: AI_BOT_COUNT })
-  assert.deepEqual(stats.map(s => s.value), ['1 群 1 DO', '7', '4', '1 + 5'])
+test('figures: hero numbers come from the VPS service lists and the page lists', () => {
+  assert.deepEqual([...PRODUCTION_SERVICE_NAMES].sort(), productionServiceNames().sort())
+  const stats = heroStats({ nodeProcessCount: NODE_PROCESS_NAMES.length, entryCount: ENTRY_CARDS.length, aiBotCount: AI_BOT_COUNT })
+  assert.deepEqual(stats.map(s => s.value), ['1 群 1 agent', '2', '4', '1 + 5'])
+  assert.equal(NODE_PROCESS_NAMES.length, 2)
   assert.equal(ENTRY_CARDS.length, 4)
   assert.equal(AI_BOT_COUNT, 5)
 })
@@ -62,15 +55,15 @@ test('prerendered shell: og tags and canonical for /about/architecture', () => {
   assert.match(html, new RegExp(`<link rel="canonical" href="${SITE}${ARCHITECTURE_PATH}"`))
   assert.match(html, /property="og:title" content="技术架构 · 夹夹"/)
   assert.match(html, /property="og:url" content="https:\/\/example\.com\/about\/architecture"/)
-  assert.match(html, /id="architecture-ssr"/)
+  assert.ok(html.includes('id="architecture-ssr"'))
   assert.equal(ARCHITECTURE_PAGE, 'architecture.html')
 })
 
-test('source: architecture page does not mention secrets, internal hosts or ids', () => {
+test('source: architecture page does not mention secrets, internal hosts, or the retired Cloudflare topology', () => {
   const blob = ['ArchitecturePage.tsx', 'architecture-data.ts'].map(f => fs.readFileSync(path.join(REPO, 'dashboard-ui/src/public', f), 'utf8')).join('\n')
   assert.doesNotMatch(blob, /CONNECTOR_KEY|GATEWAY_KEY|database_id|@[a-z0-9.-]+\.(internal|local)/i)
   assert.doesNotMatch(blob, /qq\.example-owner|Mac mini|runner|\bprompt\b|@[\w.-]+\.(com|net)\b/i)
-  assert.doesNotMatch(blob, /渐进上云|源站与云并存|未迁移的接口回源|没上云的群|源站后端|源站心跳|源站 Mac/)
+  assert.doesNotMatch(blob, /Cloudflare|Durable Object|\bD1\b|\bR2\b|\bWorkers?\b|PRODUCTION_WORKER_NAMES|WORKER_CARDS|1 群 1 DO/)
   const cfgPath = fs.existsSync(path.join(REPO, 'config.json'))
     ? path.join(REPO, 'config.json')
     : path.join(REPO, 'config.example.json')
@@ -88,7 +81,7 @@ test('structure: eight numbered sections in the reference order, each rendered b
   assert.equal(CORE_IDEAS.length, 3)
   assert.equal(LAYERS.length, 4)
   assert.equal(MESSAGE_FLOW_STEPS.length, 6)
-  assert.equal(WORKER_CARDS.length, 6)
+  assert.equal(SERVICE_CARDS.length, 3)
   assert.equal(FLYWHEEL_STEPS.length, 4)
   assert.equal(PIPELINE_STEPS.length, 6)
   assert.equal(RELEASE_ENVS.length, 3)
@@ -97,21 +90,22 @@ test('structure: eight numbered sections in the reference order, each rendered b
   assert.match(SECTIONS[7].note, /8 条/)
 })
 
-test('facts: worker cards cover every production Worker exactly once, layers name the real storage', () => {
-  assert.deepEqual(WORKER_CARDS.flatMap(w => [...w.names]).sort(), [...PRODUCTION_WORKER_NAMES].sort())
+test('facts: service cards cover every VPS service and the layers name the real storage and isolation', () => {
+  assert.deepEqual(SERVICE_CARDS.flatMap(w => [...w.names]).sort(), [...PRODUCTION_SERVICE_NAMES].sort())
   const boxes = LAYERS.flatMap(l => l.boxes.map(b => b.title))
-  for (const t of ['D1', 'R2', 'AI Gateway', 'connector', 'group-agent', 'NapCat']) assert.ok(boxes.includes(t), t)
-  assert.equal(boxes.includes('源站后端'), false)
-  const monitor = WORKER_CARDS.find(w => w.names.includes('qqbot-monitor'))
-  assert.ok(monitor && monitor.line.includes('NapCat 登录与转发程序心跳监控'))
-  const scheduler = WORKER_CARDS.find(w => w.names.includes('qqbot-scheduler'))
-  assert.ok(scheduler && scheduler.line.includes('群成员身份定时刷新'))
-  const reports = fs.readFileSync(path.join(REPO, 'reports/wrangler.example.jsonc'), 'utf8')
-  assert.match(reports, /"10 16 \* \* \*", "20 16 \* \* SUN"/, '日报 00:10 / 周报周一 00:20 (UTC+8)')
-  assert.ok(WORKER_CARDS.some(w => w.line.includes('00:10') && w.line.includes('00:20')))
+  for (const t of ['SQLite WAL', '本地对象存储', 'gVisor runsc', 'Langfuse', 'Caddy', 'qqbot-app', 'qqbot-connector', 'NapCat']) {
+    assert.ok(boxes.includes(t), t)
+  }
+  assert.equal(boxes.includes('D1'), false)
+  const sqlite = fs.readFileSync(path.join(REPO, 'src/server/sqlite.ts'), 'utf8')
+  assert.match(sqlite, /journal_mode=WAL/)
+  const caddy = fs.readFileSync(path.join(REPO, 'deploy/vps/Caddyfile.example'), 'utf8')
+  assert.match(caddy, /reverse_proxy 127\.0\.0\.1:4100/)
+  const sandbox = fs.readFileSync(path.join(REPO, 'deploy/vps/qqbot-sandboxd.service'), 'utf8')
+  assert.match(sandbox, /SANDBOX_RUNTIME=runsc/)
 })
 
-test('crawlable (#1446): prerendered /about/architecture has body text, one h1 and at least 5 internal links without JS', async () => {
+test('crawlable: prerendered /about/architecture has body text, one h1 and at least 5 internal links without JS', async () => {
   const { analyzeHtml, findPii } = await import('../../scripts/crawl-check.mjs')
   const shell = '<!doctype html><html><head><title>夹夹</title></head><body><div id="root"></div></body></html>'
   const a = analyzeHtml(architectureDocument(shell, SITE), SITE)
@@ -119,9 +113,8 @@ test('crawlable (#1446): prerendered /about/architecture has body text, one h1 a
   assert.ok([...a.text].length >= 200, `正文 ${[...a.text].length} 字`)
   assert.ok(a.links >= 5, `内部链接 ${a.links} 个`)
   assert.deepEqual(findPii(a.visible), [])
-  // 正文来自页面用的同一份数据：每个章节标题、每个 Worker 名都在 HTML 里。
   const html = architectureDocument(shell, SITE)
   for (const s of SECTIONS) assert.ok(html.includes(s.title), s.title)
-  for (const name of PRODUCTION_WORKER_NAMES) assert.ok(html.includes(name), name)
+  for (const name of PRODUCTION_SERVICE_NAMES) assert.ok(html.includes(name), name)
   assert.doesNotMatch(html, /<script/)
 })
