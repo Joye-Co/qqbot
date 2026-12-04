@@ -7,11 +7,11 @@ import { test } from 'node:test';
 import { syncStaticCorpus } from '../src/server/corpus-sync.ts';
 import { mkTmp } from './tmp-dir.ts';
 
-test('static corpus sync updates changed files, skips unchanged files and preserves dynamic entries', () => {
+test('static corpus sync updates changed files, skips unchanged files and preserves dynamic entries', async () => {
   const dir = mkTmp('corpus-sync-');
   const db = new DatabaseSync(':memory:');
   try {
-    db.exec(fs.readFileSync(new URL('../gateway/migrations/0030_group_corpus.sql', import.meta.url), 'utf8'));
+    db.exec(await fs.promises.readFile(new URL('../gateway/migrations/0030_group_corpus.sql', import.meta.url), 'utf8'));
     const insert = db.prepare('INSERT INTO group_corpus VALUES (?, ?, ?, ?)');
     for (const key of ['file:cloud-site/post.md', 'file:site/note.md', 'legacy', 'notes:1', 'public:1', 'file:removed.md']) {
       insert.run(key, 'cached', '0'.repeat(64), 'old');
