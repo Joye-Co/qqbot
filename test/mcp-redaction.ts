@@ -1,7 +1,6 @@
 // #1538: offline redaction spot check for what /mcp returns (synthetic data, no network, no model, no real QQ).
-// #1512 (topic intro with QQ and group numbers) and #1513 (nicknames in entry titles, conclusions, points and topic
-// names) are the two known public-route gaps; this asserts what an external agent actually receives from every tool
-// that carries those fields. Pattern: no original nickname, no 5+ digit run, no email, no phone number.
+// #1512 / #1513 (#20) are now cleaned at the public routes as well; this asserts what an external agent actually
+// receives from every tool that carries those fields. Pattern: no original nickname, no 5+ digit run, no email, no phone number.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -150,13 +149,15 @@ for (const [tool, args] of CALLS) {
 
 test("the topic tools do answer with the intro, so the checks above are not vacuous", async () => {
   const out = await result("get_topic", { id: "leaky-topic" });
-  assert.match(out, /欢迎加群 \[已打码\] 交流/);
-  assert.match(out, /邮箱已打码/);
-  assert.match(out, /手机号已打码/);
+  // #20: /api/public/topics now redacts accounts and pseudonymizes nicknames before /mcp sees the intro.
+  assert.match(out, /欢迎加群/);
+  assert.match(out, /交流/);
+  assert.match(out, /群友/);
+  assert.match(out, /维护/);
 });
 
-// #1513, #1547: the public routes still return nicknames in titles, conclusions and topic names; callTool replaces them
-// with the site's nickname table before the result leaves (mcp-tools.js nicknamePass).
+// #1513, #1547, #20: public routes pseudonymize member nicknames and callTool runs a second strictMaps pass before
+// the result leaves (mcp-tools.js nicknamePass).
 for (const [tool, args] of CALLS) {
   test(`${tool} ${JSON.stringify(args)}: no original nickname reaches an agent (#1513)`, async () => {
     const out = await result(tool, args); assert.ok(!NICKNAMES.test(out), `${tool} leaks a nickname: ${out.match(NICKNAMES)?.[0]} in ${out.slice(0, 600)}`);
