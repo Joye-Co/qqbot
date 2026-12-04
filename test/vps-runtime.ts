@@ -480,15 +480,21 @@ test('createAppServer + createConnectorServer end-to-end smoke test on ephemeral
       dataDir: dir,
       env: sharedEnv,
     });
+    const corpusDir = path.join(dir, 'static-corpus');
+    fs.mkdirSync(corpusDir);
+    fs.writeFileSync(path.join(corpusDir, 'startup.md'), 'synthetic startup corpus');
     app = await createAppServer({
       host: '127.0.0.1',
       port: 0,
       connectorUrl: `http://127.0.0.1:${conn.port}`,
       dataDir: dir,
+      corpusDir,
       env: { ...sharedEnv, MEDIA_PUBLIC_BASE_URL: `http://127.0.0.1:${conn.port}` },
       enableCron: false,
       resumeBackground: false,
     });
+
+    assert.equal(app.db.prepare('SELECT value FROM group_corpus WHERE key = ?').get('file:startup.md')?.value, 'synthetic startup corpus');
 
     const health = await fetch(`http://127.0.0.1:${app.port}/healthz`);
     assert.equal(health.status, 200);

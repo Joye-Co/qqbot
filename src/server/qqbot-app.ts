@@ -5,6 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { cliFlag, loadEnvFile } from './env.js';
 import { nodeD1, d1Sql } from '../db/sql.js';
 import { openNodeSqlite, applyMigrations } from './sqlite.js';
+import { syncStaticCorpus } from './corpus-sync.js';
 import { FsR2Bucket } from './fs-r2.js';
 import { createFsAssetsBinding } from './assets.js';
 import { defaultRateLimits } from './rate-limit.js';
@@ -39,6 +40,7 @@ export interface AppServerConfig {
   connectorUrl: string;
   dataDir: string;
   migrationsDir?: string;
+  corpusDir?: string;
   assetsDir?: string;
   env?: Record<string, string | undefined>;
   enableCron?: boolean;
@@ -109,6 +111,8 @@ export async function createAppServer(config: AppServerConfig) {
   if (migrated.applied.length) {
     log('sqlite_migrations_applied', { count: migrated.applied.length, applied: migrated.applied });
   }
+
+  syncStaticCorpus(db, path.resolve(config.corpusDir ?? 'corpus'));
 
   const d1 = nodeD1(db);
   const tracker = new InFlightTracker();
