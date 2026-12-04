@@ -1,31 +1,25 @@
 import { SITE_BRAND } from '../brand/site-brand.ts'
 
-/** Public architecture copy and figures (#1062). Counts are checked in test/architecture-page.test.ts. */
+/** Public architecture copy for the self-hosted VPS runtime. Counts are checked in architecture-page.test.ts. */
 
 export const ARCHITECTURE_PATH = '/about/architecture' as const
 
-/** Production Worker script names from each package's wrangler.jsonc (env.production or top-level). */
-export const PRODUCTION_WORKER_NAMES = [
-  'qqbot-dashboard',
-  'qqbot-connector',
-  'qqbot-group-agent',
-  'qqbot-monitor',
-  'qqbot-content-webhook',
-  'qqbot-scheduler',
-  'qqbot-reports',
-] as const
+/** Long-running Node services defined by deploy/vps/qqbot-{app,connector}@.service. */
+export const NODE_PROCESS_NAMES = ['qqbot-app', 'qqbot-connector'] as const
+export const SANDBOX_SERVICE_NAME = 'qqbot-sandboxd' as const
+export const PRODUCTION_SERVICE_NAMES = [...NODE_PROCESS_NAMES, SANDBOX_SERVICE_NAME] as const
 
 export type Tone = 'cream' | 'blue' | 'purple' | 'amber' | 'rose' | 'green'
 
 export type HeroStat = { value: string; detail: string }
 
-export type ArchitectureFacts = { workerCount: number; entryCount: number; aiBotCount: number }
+export type ArchitectureFacts = { nodeProcessCount: number; entryCount: number; aiBotCount: number }
 
 /** Headline numbers for the hero; the counts come from the lists below, not from literals. */
 export function heroStats(f: ArchitectureFacts): HeroStat[] {
   return [
-    { value: '1 群 1 DO', detail: '每个群一个 Durable Object 跑 agent 循环' },
-    { value: String(f.workerCount), detail: '个 Worker 分工：接入、群聊、网站、调度…' },
+    { value: '1 群 1 agent', detail: '群聊循环按群隔离，语料、审核与持久化状态落在 SQLite' },
+    { value: String(f.nodeProcessCount), detail: '个 Node 24 进程：应用 / 网站与 QQ 接入中继' },
     { value: String(f.entryCount), detail: '个入口：QQ 群、访客、登录用户、后台' },
     { value: `1 + ${f.aiBotCount}`, detail: `1 个人类负责人 + ${f.aiBotCount} 个 AI bot 协作开发` },
   ]
@@ -33,44 +27,44 @@ export function heroStats(f: ArchitectureFacts): HeroStat[] {
 
 export const CORE_IDEAS = [
   { tag: '价值', tone: 'purple', title: '来源即价值', body: '不比「能对话」，比「有出处」：每条答案都回到原始群聊，只列模型实际用到的来源，闲聊不贴。' },
-  { tag: '架构', tone: 'blue', title: '计算无状态', body: '群 DO 只跑 agent 循环，不存数据。记忆、存档、审核、日报全部读写 D1 + R2。' },
-  { tag: '演进', tone: 'amber', title: '全量上云', body: '全部群聊、网站接口与定时任务都在 Cloudflare Workers 上运行；本地只留 NapCat 与薄转发程序接入 QQ。' },
+  { tag: '架构', tone: 'blue', title: '数据自己掌握', body: 'qqbot-app 跑 agent、网站与定时任务，qqbot-connector 维护 QQ 长连接；SQLite WAL 与本地对象存储保存状态和文件。' },
+  { tag: '演进', tone: 'amber', title: '自托管主路径', body: '生产主路径运行在 Linux VPS 的 Node 24 上，由 Caddy 提供 TLS 与反向代理，卡片渲染放进 gVisor 沙箱。' },
 ] as const
 
-/** Layered map. `local` boxes are dashed: they live on the local (Mac) relay side. */
+/** Layered map. `local` boxes are dashed: they live on the local QQ relay side. */
 export type DiagramBox = { title: string; sub: string; local?: boolean; hot?: boolean }
 export type DiagramLayer = { id: string; label: string; sub: string; tone: Tone; boxes: DiagramBox[]; link?: string; below?: string }
 
 export const LAYERS: DiagramLayer[] = [
   {
-    id: 'edge', label: '接入层', sub: '本地接入端', tone: 'cream', link: '→', below: 'WebSocket',
+    id: 'edge', label: '接入层', sub: '本地 QQ 接入端', tone: 'cream', link: '→', below: 'WebSocket',
     boxes: [
       { title: 'QQ', sub: '群消息 / 私聊绑定码', local: true },
       { title: 'NapCat', sub: 'QQ 协议端', local: true },
-      { title: '转发程序', sub: '一条 WebSocket 连进云', local: true },
+      { title: '轻转发程序', sub: '一条 WebSocket 连到 VPS', local: true },
     ],
   },
   {
-    id: 'compute', label: '计算层', sub: 'Cloudflare Workers', tone: 'blue', link: '⇄',
+    id: 'compute', label: '应用层', sub: '自托管 VPS · Node 24', tone: 'blue', link: '⇄',
     boxes: [
-      { title: 'connector', sub: '路由 DO：收事件、去重、下发送' },
-      { title: 'group-agent', sub: '每群一个 DO，跑 agent 循环与定时任务', hot: true },
-      { title: 'scheduler · reports', sub: 'cron → 刷新 / Workflow' },
+      { title: 'qqbot-connector', sub: 'QQ 接入、鉴权、去重与消息发送' },
+      { title: 'qqbot-app', sub: 'agent 循环、网站 / API、定时任务与日报', hot: true },
     ],
   },
   {
-    id: 'site', label: '网站', sub: SITE_BRAND.siteDomain, tone: 'purple', link: '→', below: '读写',
+    id: 'site', label: '网站路由', sub: SITE_BRAND.siteDomain, tone: 'purple', link: '→', below: '反向代理',
     boxes: [
       { title: '浏览器', sub: '访客 / 登录用户 / admin' },
-      { title: 'dashboard（gateway）', sub: '静态页 + /api 直读 D1 / R2 + 网页夹夹' },
+      { title: 'Caddy', sub: 'TLS、压缩与反向代理到 127.0.0.1:4100' },
     ],
   },
   {
-    id: 'store', label: '存储 / 模型', sub: '', tone: 'amber',
+    id: 'store', label: '存储 / 隔离', sub: '本机数据目录', tone: 'amber',
     boxes: [
-      { title: 'D1', sub: 'SQLite：结构化数据、记忆、审核' },
-      { title: 'R2', sub: '附件、会话日志、群文件、每轮记录' },
-      { title: 'AI Gateway', sub: '默认 DeepSeek，可全局 / 按群切换' },
+      { title: 'SQLite WAL', sub: 'qqbot.sqlite 与 router-state.sqlite：语料、审核、迁移' },
+      { title: '本地对象存储', sub: 'dataDir/blobs：会话、媒体、群文件与日志' },
+      { title: 'gVisor runsc', sub: 'qqbot-sandboxd：非 root、掉 capabilities、无网络渲染卡片' },
+      { title: 'Langfuse', sub: '可选的回环观测与 OTLP 采集' },
     ],
   },
 ]
@@ -78,28 +72,25 @@ export const LAYERS: DiagramLayer[] = [
 export const MESSAGE_FLOW_STEPS = [
   { title: '群友 @夹夹', hint: 'QQ 群里提问，可带图 / PDF' },
   { title: 'NapCat', hint: '本地收到 QQ 事件' },
-  { title: '转发程序', hint: '经 WebSocket 推上云' },
-  { title: '路由 DO', hint: '去重，交给对应群' },
-  { title: '群 DO', hint: '检索 D1/R2 + 调模型一轮' },
-  { title: '原路返回', hint: '路由 DO → 转发 → NapCat' },
+  { title: '轻转发', hint: '经 WebSocket 推到 VPS' },
+  { title: 'connector', hint: '鉴权、去重，转发给 qqbot-app' },
+  { title: 'qqbot-app', hint: '检索 SQLite / 文件并调模型一轮' },
+  { title: '原路返回', hint: 'qqbot-app → connector → 转发 → NapCat' },
 ] as const
 
-export const MESSAGE_FLOW_NOTE = { lead: '全部白名单群已上云', rest: '，均由云端群 DO 回答并经转发程序回发。', strong: '私聊问答已下线', tail: '，私聊只收账号绑定码。' } as const
+export const MESSAGE_FLOW_NOTE = { lead: '白名单群由自托管 VPS 上的 agent 回答', rest: '，两个 Node 进程经内部 HTTP 鉴权连接。', strong: '私聊问答已下线', tail: '，私聊只收账号绑定码。' } as const
 
-export type WorkerCard = { glyph: string; tone: Tone; names: readonly string[]; line: string; meta: string }
+export type ServiceCard = { glyph: string; tone: Tone; names: readonly string[]; line: string; meta: string }
 
-export const WORKER_CARDS: WorkerCard[] = [
-  { glyph: '接', tone: 'cream', names: ['qqbot-connector'], line: 'QQ 接入网关，路由消息与发送', meta: 'Router DO · D1 · R2 媒体 · /media' },
-  { glyph: '群', tone: 'blue', names: ['qqbot-group-agent'], line: '每群一个 DO 跑 agent 回答 @ · 提炼 / 审核', meta: 'GroupAgent DO · D1 · R2 · cron · Queue' },
-  { glyph: '站', tone: 'purple', names: ['qqbot-dashboard'], line: '网站入口 + 网页版夹夹', meta: 'D1 · R2 · 限流 · 静态资源 · → 群 Worker' },
-  { glyph: '时', tone: 'amber', names: ['qqbot-scheduler'], line: '群成员身份定时刷新', meta: 'Scheduler DO · cron · → Router DO / D1' },
-  { glyph: '报', tone: 'blue', names: ['qqbot-reports'], line: '日报 00:10 · 周报周一 00:20', meta: 'Workflow · → 群 Worker 生成 / 审核 / 发送' },
-  { glyph: '监', tone: 'green', names: ['qqbot-monitor', 'qqbot-content-webhook'], line: 'NapCat 登录与转发程序心跳监控 · 博客部署事件入队', meta: 'Monitor DO · Queue 生产者（验签）' },
+export const SERVICE_CARDS: ServiceCard[] = [
+  { glyph: '接', tone: 'cream', names: ['qqbot-connector'], line: '维护 QQ WebSocket 接入，路由事件与发送消息', meta: 'Node 24 · router-state.sqlite · 内部 /act' },
+  { glyph: '群', tone: 'blue', names: ['qqbot-app'], line: '按群跑 agent，提供网站 / API，并执行提炼、审核与日报任务', meta: 'Node 24 · qqbot.sqlite WAL · blobs · cron / workflow' },
+  { glyph: '沙', tone: 'green', names: ['qqbot-sandboxd'], line: '通过 Unix socket 接收卡片渲染任务，在 gVisor 中隔离执行', meta: 'runsc · 非 root · 只读根文件系统 · 无网络' },
 ]
 
 export const FLYWHEEL_STEPS = [
-  { title: '存档', body: '群聊、文件、每轮回答写入 D1 / R2' },
-  { title: '提炼', body: '定时 Workflow 做知识提炼、条目提炼' },
+  { title: '存档', body: '群聊、文件、每轮回答写入 SQLite 与本地 blobs' },
+  { title: '提炼', body: '应用内定时任务和 SQLite workflow 做知识、条目与日报提炼' },
   { title: '审核', body: '精选提名、待审修订，管理员在 /admin 把关' },
   { title: '分发', body: '网站答案 / 话题 / 面经，日报周报推回群' },
 ] as const
@@ -149,10 +140,10 @@ export const BOT_ROLES = [
 export const AI_BOT_COUNT = BOT_ROLES.length - 1
 
 export const TAKEAWAYS = [
-  { title: '每会话一个有状态实例', body: '群 = DO，天然串行、隔离；状态外置到数据库' },
-  { title: '接入层与 agent 解耦', body: '协议端 → 转发 → 路由，换平台只改接入' },
+  { title: '每群一个 agent 循环', body: '按群隔离内存实例，语料、审核与持久化状态仍写入 SQLite' },
+  { title: '接入层与 agent 解耦', body: '协议端 → 轻转发 → connector → app，换平台只改接入' },
   { title: '先用好检索，再谈向量', body: '不自建向量检索，相关才引用，来源可回溯' },
-  { title: '后台任务走 Workflow', body: '提炼、日报、清理都由 cron 起，按步骤编排' },
+  { title: '定时任务留在应用内', body: 'CronScheduler 与 SQLite workflow 完成提炼、日报和清理' },
   { title: 'staging 加发送保护', body: '共用一个机器人号，但 staging 只能发测试群' },
   { title: '本地模拟后端', body: '合成数据 + 切身份 + 注错误，无需密钥就能开发' },
   { title: '旧链接永远可用', body: '改版保旧路径，固定链接 + 自动跳转' },
@@ -161,9 +152,9 @@ export const TAKEAWAYS = [
 
 export const SECTIONS = [
   { id: 'ideas', no: '01', title: '三个核心思路', note: '先想清楚这三件事，再写代码。' },
-  { id: 'overview', no: '02', title: '整体架构', note: '四层：接入 → 计算 → 网站 → 存储 / 模型。虚线框是本地接入端。' },
+  { id: 'overview', no: '02', title: '整体架构', note: '四层：接入 → VPS 应用 → 网站路由 → 存储与隔离。虚线框是本地接入端。' },
   { id: 'message', no: '03', title: '一条 @夹夹 消息怎么走', note: '完整的一轮对话，回答按原路返回。' },
-  { id: 'workers', no: '04', title: 'Worker 怎么拆', note: '按职责切成小 Worker，用 DO 绑定和 service binding 串起来。' },
+  { id: 'workers', no: '04', title: '服务怎么分工', note: '两个 Node 24 进程加一个 gVisor 沙箱服务；systemd 负责常驻与重启。' },
   { id: 'flywheel', no: '05', title: '内容飞轮', note: 'bot 不只是回答，还在后台把群聊沉淀成知识库。' },
   { id: 'entry', no: '06', title: '入口与身份', note: '同一个知识库，四个入口；身份逐级解锁能力。' },
   { id: 'pipeline', no: '07', title: '开发与发布流水线', note: '人只做拍板，日常开发、测试、运维交给 AI bot。' },

@@ -5,7 +5,7 @@ import { applyQaDocument } from '../gateway/lib/qa-document.js'
 import { publicNavHtml } from '../gateway/lib/public-nav.js'
 import { SITE_BRAND } from './src/brand/site-brand.ts'
 import {
-  ARCHITECTURE_PATH, CORE_IDEAS, ENTRY_CARDS, FLYWHEEL_STEPS, LAYERS, MESSAGE_FLOW_STEPS, PIPELINE_STEPS, SECTIONS, TAKEAWAYS, WORKER_CARDS,
+  ARCHITECTURE_PATH, CORE_IDEAS, ENTRY_CARDS, FLYWHEEL_STEPS, LAYERS, MESSAGE_FLOW_STEPS, PIPELINE_STEPS, SECTIONS, SERVICE_CARDS, TAKEAWAYS,
 } from './src/public/architecture-data.ts'
 
 export const ARCHITECTURE_PAGE = 'architecture.html'
@@ -27,7 +27,7 @@ export function architectureArticle(): string {
   out += section('ideas', title('ideas'), note('ideas') + list(CORE_IDEAS.map(i => `<strong>${esc(i.title)}</strong>：${esc(i.body)}`)))
   out += section('overview', title('overview'), note('overview') + list(LAYERS.map(l => `<strong>${esc(l.label)}</strong>（${esc(l.sub || '存储与模型')}）：${l.boxes.map(b => `${esc(b.title)}，${esc(b.sub)}`).join('；')}`)))
   out += section('message', title('message'), note('message') + `<ol>${MESSAGE_FLOW_STEPS.map(s => `<li><strong>${esc(s.title)}</strong>：${esc(s.hint)}</li>`).join('')}</ol>`)
-  out += section('workers', title('workers'), note('workers') + list(WORKER_CARDS.map(w => `<strong>${esc(w.names.join('、'))}</strong>：${esc(w.line)}（${esc(w.meta)}）`)))
+  out += section('workers', title('workers'), note('workers') + list(SERVICE_CARDS.map(w => `<strong>${esc(w.names.join('、'))}</strong>：${esc(w.line)}（${esc(w.meta)}）`)))
   out += section('flywheel', title('flywheel'), note('flywheel') + `<ol>${FLYWHEEL_STEPS.map(s => `<li><strong>${esc(s.title)}</strong>：${esc(s.body)}</li>`).join('')}</ol>`)
   out += section('entry', title('entry'), note('entry') + list(ENTRY_CARDS.map(e => `<strong>${esc(e.tag)}</strong> ${esc(e.title)}：${esc(e.body)}`)))
   out += section('pipeline', title('pipeline'), note('pipeline') + list(PIPELINE_STEPS.map(s => `<strong>${esc(s.title)}</strong>：${esc(s.note)}`)))

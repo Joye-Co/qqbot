@@ -3,12 +3,12 @@ import { Check } from 'lucide-react'
 import { Mascot } from '@/components/site/Mascot'
 import {
   AI_BOT_COUNT, BOT_ROLES, CORE_IDEAS, ENTRY_CARDS, FLYWHEEL_LOOP, FLYWHEEL_STEPS, IDENTITY_END, IDENTITY_FLOW, LAYERS,
-  MESSAGE_FLOW_NOTE, MESSAGE_FLOW_STEPS, PIPELINE_STEPS, PRODUCTION_WORKER_NAMES, RELEASE_ENVS, SECTIONS, TAKEAWAYS,
-  WORKER_CARDS, heroStats,
+  MESSAGE_FLOW_NOTE, MESSAGE_FLOW_STEPS, NODE_PROCESS_NAMES, PIPELINE_STEPS, RELEASE_ENVS, SECTIONS, TAKEAWAYS,
+  SERVICE_CARDS, heroStats,
 } from './architecture-data.ts'
 import './architecture-page.css'
 
-const STATS = heroStats({ workerCount: PRODUCTION_WORKER_NAMES.length, entryCount: ENTRY_CARDS.length, aiBotCount: AI_BOT_COUNT })
+const STATS = heroStats({ nodeProcessCount: NODE_PROCESS_NAMES.length, entryCount: ENTRY_CARDS.length, aiBotCount: AI_BOT_COUNT })
 
 function Section({ id, children }: { id: (typeof SECTIONS)[number]['id']; children: ReactNode }) {
   const s = SECTIONS.find(x => x.id === id)!
@@ -91,7 +91,7 @@ export function ArchitecturePage() {
 
       <Section id="workers">
         <div className="arch-grid-2">
-          {WORKER_CARDS.map(w => (
+          {SERVICE_CARDS.map(w => (
             <article key={w.names[0]} className="arch-card arch-worker">
               <span className="arch-glyph" data-tone={w.tone}>{w.glyph}</span>
               <div>
@@ -173,7 +173,7 @@ export function ArchitecturePage() {
         </ul>
       </Section>
 
-      <footer className="arch-foot"><span>整理自《Forge · 外部开发者入职手册》· 2026-10-21</span><span>夹夹 · Agent 工程踩坑问答</span></footer>
+      <footer className="arch-foot"><span>自托管 VPS · Node 24 · SQLite WAL · gVisor</span><span>夹夹 · Agent 工程踩坑问答</span></footer>
     </div>
   )
 }
