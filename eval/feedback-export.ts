@@ -15,7 +15,7 @@ import {
 export const MANIFEST_NAME = 'bad-cases.jsonl';
 export const SUMMARY_NAME = 'export.json';
 /** The rating value the feedback table (#1204/#1205) stores for 没用. The one place that spells it. */
-export const BAD_RATING = 'useless';
+export const BAD_RATING = 'down';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const SAFE_AT = /^[0-9TZ:.+-]{10,40}$/;
@@ -32,9 +32,12 @@ export function feedbackSql(input: { from: string; to: string; page: number; aft
   if (!Number.isSafeInteger(input.page) || input.page < 1 || input.page > 500) throw new Error('每页行数必须是 1 到 500');
   const after = input.after;
   if (after && !(SAFE_AT.test(after.at) && Number.isSafeInteger(after.fid) && after.fid >= 0)) throw new Error('续页游标形状不对，已停止');
-  const where = [`f.rating = '${BAD_RATING}'`, `f.day >= '${input.from}'`, `f.day <= '${input.to}'`, ...(after ? [`(f.created_at, f.rowid) > ('${after.at}', ${after.fid})`] : [])];
-  return 'SELECT f.rowid AS fid, f.channel, f.created_at, f.trace_grp, f.trace_id, t.truncated, t.trace FROM answer_feedback f '
-    + `LEFT JOIN group_agent_traces t ON t.grp = f.trace_grp AND t.turn_id = f.trace_id WHERE ${where.join(' AND ')} ORDER BY f.created_at, f.rowid LIMIT ${input.page}`;
+  const where = [`f.vote = '${BAD_RATING}'`, `substr(f.created_at, 1, 10) >= '${input.from}'`, `substr(f.created_at, 1, 10) <= '${input.to}'`, ...(after ? [`(f.created_at, f.rowid) > ('${after.at}', ${after.fid})`] : [])];
+  // Group feedback stores a compound trace id; web trace ids must never match a group trace.
+  return "SELECT f.rowid AS fid, f.source AS channel, f.created_at, t.grp AS trace_grp, "
+    + "CASE WHEN f.source = 'group' THEN substr(f.trace_id, instr(f.trace_id, ':') + 1) ELSE f.trace_id END AS trace_id, "
+    + "t.truncated, t.trace FROM answer_feedback f "
+    + `LEFT JOIN group_agent_traces t ON f.source = 'group' AND f.trace_id = t.grp || ':' || t.turn_id WHERE ${where.join(' AND ')} ORDER BY f.created_at, f.rowid LIMIT ${input.page}`;
 }
 
 export interface FeedbackPlan { env: ExportEnv; from: string; to: string; limit?: number; page: number; out: string; print: boolean }

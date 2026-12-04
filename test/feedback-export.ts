@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { mkTmp } from './tmp-dir.ts';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,14 +27,65 @@ const quiet = { stderr: () => {}, stdout: () => {} };
 test('feedbackSql selects only 没用 feedback in the range, read-only, with a cursor free of group and turn ids', () => {
   const sql = feedbackSql({ from: '2026-10-01', to: '2026-10-24', page: 2, after: { at: '2026-10-02T00:00:00.000Z', fid: 7 } });
   assert.ok(readOnlySelect(sql));
-  assert.match(sql, new RegExp(`f\\.rating = '${BAD_RATING}' AND f\\.day >= '2026-10-01' AND f\\.day <= '2026-10-24' AND \\(f\\.created_at, f\\.rowid\\) > \\('2026-10-02T00:00:00.000Z', 7\\)`));
-  assert.match(sql, /LEFT JOIN group_agent_traces t ON t\.grp = f\.trace_grp AND t\.turn_id = f\.trace_id/);
+  assert.match(sql, new RegExp(`f\\.vote = '${BAD_RATING}'`));
+  assert.match(sql, /substr\(f\.created_at, 1, 10\) >= '2026-10-01'/);
+  assert.match(sql, /substr\(f\.created_at, 1, 10\) <= '2026-10-24'/);
+  assert.match(sql, /\(f\.created_at, f\.rowid\) > \('2026-10-02T00:00:00.000Z', 7\)/);
+  assert.match(sql, /LEFT JOIN group_agent_traces t ON f\.source = 'group' AND f\.trace_id = t\.grp \|\| ':' \|\| t\.turn_id/);
   assert.match(sql, /ORDER BY f\.created_at, f\.rowid LIMIT 2$/);
   assert.ok(wranglerArgs('staging', sql).includes('qqbot-database-staging'));
   assert.throws(() => feedbackSql({ from: "2026-10-01' OR 1=1 --", to: '2026-10-24', page: 1 }));
   assert.throws(() => feedbackSql({ from: '2026-10-25', to: '2026-10-24', page: 1 }));
   assert.throws(() => feedbackSql({ from: '2026-10-01', to: '2026-10-24', page: 1, after: { at: "x'", fid: 1 } }));
   assert.throws(() => feedbackSql({ from: '2026-10-01', to: '2026-10-24', page: 1, after: { at: '2026-10-02T00:00:00.000Z', fid: -1 } }));
+});
+
+test('feedback SQL executes against the real migrations with source isolation and stable paging', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    for (const migration of ['0038_group_agent_traces.sql', '0058_answer_feedback.sql']) {
+      db.exec(fs.readFileSync(new URL(`../gateway/migrations/${migration}`, import.meta.url), 'utf8'));
+    }
+    const addTrace = db.prepare('INSERT INTO group_agent_traces VALUES (?, ?, ?, ?, ?, ?, ?)');
+    for (const [group, id] of [['g-test', 'turn-one'], ['g-other', 'turn-one']]) {
+      const json = JSON.stringify(trace(`${group}-${id}`));
+      addTrace.run(group!, id!, '2026-10-20T01:00:00.000Z', '2026-10-20', Buffer.byteLength(json), 0, json);
+    }
+    const add = db.prepare(`INSERT INTO answer_feedback
+      (source, turn_id, voter, viewer, vote, trace_id, created_at, updated_at) VALUES (?, ?, ?, 'guest', ?, ?, ?, ?)`);
+    const at = '2026-10-21T12:00:00.000Z';
+    const insert = (source: string, turn: string, voter: string, vote: string, id: string | null, time = at) =>
+      add.run(source, turn, voter.padEnd(16, '-'), vote, id, time, time);
+    insert('group', 'g-test:turn-one', 'v-a', 'down', 'g-test:turn-one');
+    insert('group', 'g-test:turn-one', 'v-b', 'down', 'g-test:turn-one');
+    insert('group', 'g-other:turn-one', 'v-c', 'down', 'g-other:turn-one');
+    insert('web', 'web-turn-one', 'v-d', 'down', 'g-test:turn-one');
+    insert('group', 'g-test:missing-turn', 'v-e', 'down', 'g-test:missing-turn');
+    insert('web', 'web-turn-two', 'v-f', 'down', null, '2026-10-21T23:59:59.999Z');
+    insert('web', 'positive-turn', 'v-g', 'up', null);
+    insert('web', 'before-range', 'v-h', 'down', null, '2026-10-20T23:59:59.999Z');
+    insert('web', 'after-range', 'v-i', 'down', null, '2026-10-22T00:00:00.000Z');
+    const query = (after?: { at: string; fid: number }) => db.prepare(feedbackSql({
+      from: '2026-10-21', to: '2026-10-21', page: 2, ...(after ? { after } : {}),
+    })).all();
+    const rows: ReturnType<typeof query> = [];
+    let after: { at: string; fid: number } | undefined;
+    for (;;) {
+      const page = query(after);
+      rows.push(...page);
+      if (page.length < 2) break;
+      const last = page.at(-1)!;
+      after = { at: String(last.created_at), fid: Number(last.fid) };
+    }
+    assert.deepEqual(rows.map(r => Number(r.fid)), [1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(rows.map(r => r.channel), ['group', 'group', 'group', 'web', 'group', 'web']);
+    assert.deepEqual(rows.slice(0, 3).map(r => JSON.parse(String(r.trace)).id),
+      ['g-test-turn-one', 'g-test-turn-one', 'g-other-turn-one']);
+    assert.deepEqual(rows.slice(3).map(r => r.trace), [null, null, null]);
+    assert.deepEqual(rows.map(r => r.trace_id), ['turn-one', 'turn-one', 'turn-one', 'g-test:turn-one', 'missing-turn', null]);
+  } finally {
+    db.close();
+  }
 });
 
 test('export writes replay-ready traces once, a manifest per feedback, and a counts-only summary', async () => {
