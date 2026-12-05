@@ -18,6 +18,12 @@ const DETAIL_ASK = /详细|详尽|展开|具体(?:的?(?:步骤|做法)|讲|说|
  * punctuation (「不要太简单，详细讲讲」).
  */
 const DETAIL_DENY = /(?:不用|不要|不必|无需|不需要|别)[^，。,.！？!?\s]{0,4}?(?:详细|详尽|展开|具体|完整|仔细)|(?:简单|简短|简洁|精简)[^，。,.！？!?\s]{0,6}?(?:详细|详尽|展开|完整)/;
+/**
+ * An explicit brief ask (#36): 「一句话概括」「简短回答，不要展开」「只要结论」. A narrowing word in
+ * front of the brief word flips it back (「不用一句话概括」), like DETAIL_DENY above.
+ */
+const BRIEF_ASK = /一句话|简短(?:回答|一点|些|地)|精简(?:回答|一点|些|地)|简单(?:说说?|回答)|只要结论|只给结论|只看结论|(?:别|不要|不用|不必|无需)[^，。,.！？!?\s]{0,4}?展开|one sentence|briefly|short answer|just the conclusion/i;
+const BRIEF_DENY = /(?:不用|不要|不必|无需|不需要|别)[^，。,.！？!?\s]{0,4}?(?:一句话|简短|精简|简单说|结论)/;
 const REPO_LINK = /github\.com\/[\w.-]+\/[\w.-]+/i;
 const RESUME_WORDS = /简历|JD|岗位描述|职位描述|岗位要求|项目经历/;
 
@@ -31,11 +37,16 @@ export function wantsDetail(question: string): boolean {
   return RESUME_WORDS.test(question) && [...question].length >= 120;
 }
 
+/** Whether the asker explicitly asked for brevity. A detail ask still wins in budgetNote below. */
+export function wantsBrief(question: string): boolean {
+  return !BRIEF_DENY.test(question) && BRIEF_ASK.test(question);
+}
+
 /** The note that goes after the question. Constant text per kind, so it caches with the prompt. */
 export function budgetNote(question: string): string {
-  return wantsDetail(question)
-    ? '【回答篇幅】这个问题需要展开：分点写清楚，但不要重复，也不要把工具结果整段复述。'
-    : `【回答篇幅】先给结论，再给最有用的 3～5 点，整体控制在约 ${WEB_ANSWER_BUDGET_TOKENS} token（约 1200 字）以内；用户要详细版时再展开。`;
+  if (wantsDetail(question)) return '【回答篇幅】这个问题需要展开：分点写清楚，但不要重复，也不要把工具结果整段复述。';
+  if (wantsBrief(question)) return '【回答篇幅】用户要求简短：只给结论，用一句话说清，不展开分点。';
+  return `【回答篇幅】先给结论，再给最有用的 3～5 点，整体控制在约 ${WEB_ANSWER_BUDGET_TOKENS} token（约 1200 字）以内；用户要详细版时再展开。`;
 }
 
 export const withBudgetNote = (question: string): string => `${question}\n\n${budgetNote(question)}`;
