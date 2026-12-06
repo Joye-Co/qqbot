@@ -122,3 +122,43 @@ test('wantsDetail: 完整地介绍 / 具体的步骤 / 具体咋做 expand; look
   // Known trade-off kept: factual 「具体怎么…」 questions still expand.
   for (const q of ['具体怎么收费', '具体怎么回事']) assert.equal(wantsDetail(q), true, q);
 });
+
+// #36: explicit brief / one-sentence asks must not receive the "3～5 点" bullet instruction.
+test('#36 budgetNote gives a concise note for explicit brief asks without overriding expand or default cases', () => {
+  for (const q of [
+    '这篇讲的是什么？一句话概括',
+    '你好，请用一句话介绍你自己',
+    '只要结论，别展开',
+    '简短回答，不超过两句话',
+    '不用太详细，简单概括一下这篇文章的重点',
+    '长话短说，讲讲 MCP',
+    'TL;DR what is Agent Harness',
+    '简洁总结一下核心差异',
+    'briefly explain MCP',
+  ]) {
+    const note = budgetNote(q);
+    assert.doesNotMatch(note, /3～5 点/, `${q} => ${note}`);
+    assert.doesNotMatch(note, /需要展开/, `${q} => ${note}`);
+    assert.match(note, /简短|一两句/, `${q} => ${note}`);
+  }
+  for (const q of ['不要太简单，详细讲讲 Agent Harness', '别太短，展开说说', '详细展开讲一下 MCP 协议', '帮我看下 https://github.com/example-org/example-agent']) {
+    assert.match(budgetNote(q), /需要展开/, q);
+  }
+  // Casual polite openers, bare adjectives describing target code/design, and narrative mentions of 「一句话」/briefly must keep the default 3～5 点 budget.
+  for (const q of [
+    'MCP 和 Function Calling 有什么区别',
+    '怎么简单实现一个 HTTP 服务器',
+    '这个概念简单吗',
+    '不要太简短，讲讲原理',
+    '如何写出简洁可维护的 TypeScript 架构？',
+    '接口怎么设计才简洁又好扩展？',
+    '帮我把这套配置精简一下，顺便分析哪里冗余',
+    '这个协议的简短历史背景是什么，为什么后来演进成这样？',
+    '能简单讲讲 Transformer 注意力机制吗？',
+    '简单介绍一下微服务的服务发现',
+    '论文里有一句话我没看懂：「Attention is all you need」，帮我分析背后的推导',
+    'The paper briefly mentions LoRA rank; how does initialization interact with it?',
+  ]) {
+    assert.match(budgetNote(q), /3～5 点/, q);
+  }
+});
