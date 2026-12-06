@@ -14,11 +14,37 @@ import {
 
 export const MANIFEST_NAME = 'bad-cases.jsonl';
 export const SUMMARY_NAME = 'export.json';
-/** The rating value the feedback table (#1204/#1205) stores for 没用. The one place that spells it. */
-export const BAD_RATING = 'useless';
+/** The vote value `answer_feedback` (0058) stores for 没用. The one place that spells it. */
+export const BAD_RATING = 'down';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const SAFE_AT = /^[0-9TZ:.+-]{10,40}$/;
+
+function parseUtcDay(day: string): Date {
+  if (!DAY.test(day)) throw new Error('--from / --to 必须是 YYYY-MM-DD，且 from 不晚于 to');
+  const [y, m, d] = day.split('-').map(Number);
+  const date = new Date(Date.UTC(y!, m! - 1, d!));
+  if (date.toISOString().slice(0, 10) !== day) throw new Error('--from / --to 必须是有效的 YYYY-MM-DD 日期');
+  return date;
+}
+
+function nextUtcDay(day: string): string {
+  const date = parseUtcDay(day);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
+/** Strip the `<salted-group>:` prefix on group feedback ids so manifests never carry group labels. */
+function publicTraceId(source: string, traceId: unknown, traceTurnId: unknown): string | null {
+  if (traceTurnId != null && String(traceTurnId)) return String(traceTurnId);
+  if (traceId == null) return null;
+  const raw = String(traceId);
+  if (source === 'group') {
+    const colon = raw.indexOf(':');
+    if (colon >= 0) return raw.slice(colon + 1) || null;
+  }
+  return raw;
+}
 
 export interface FeedbackCursor { at: string; fid: number }
 
@@ -28,13 +54,23 @@ export interface FeedbackCursor { at: string; fid: number }
  * checked against a narrow shape first.
  */
 export function feedbackSql(input: { from: string; to: string; page: number; after?: FeedbackCursor }): string {
-  if (!DAY.test(input.from) || !DAY.test(input.to) || input.from > input.to) throw new Error('--from / --to 必须是 YYYY-MM-DD，且 from 不晚于 to');
+  parseUtcDay(input.from);
+  const until = nextUtcDay(input.to);
+  if (input.from > input.to) throw new Error('--from / --to 必须是 YYYY-MM-DD，且 from 不晚于 to');
   if (!Number.isSafeInteger(input.page) || input.page < 1 || input.page > 500) throw new Error('每页行数必须是 1 到 500');
   const after = input.after;
   if (after && !(SAFE_AT.test(after.at) && Number.isSafeInteger(after.fid) && after.fid >= 0)) throw new Error('续页游标形状不对，已停止');
-  const where = [`f.rating = '${BAD_RATING}'`, `f.day >= '${input.from}'`, `f.day <= '${input.to}'`, ...(after ? [`(f.created_at, f.rowid) > ('${after.at}', ${after.fid})`] : [])];
-  return 'SELECT f.rowid AS fid, f.channel, f.created_at, f.trace_grp, f.trace_id, t.truncated, t.trace FROM answer_feedback f '
-    + `LEFT JOIN group_agent_traces t ON t.grp = f.trace_grp AND t.turn_id = f.trace_id WHERE ${where.join(' AND ')} ORDER BY f.created_at, f.rowid LIMIT ${input.page}`;
+  // Bound created_at with [from, nextDay(to)) so SQLite scans the `answer_feedback_day(vote, created_at)` index.
+  const where = [
+    `f.vote = '${BAD_RATING}'`,
+    `f.created_at >= '${input.from}'`,
+    `f.created_at < '${until}'`,
+    ...(after ? [`(f.created_at, f.rowid) > ('${after.at}', ${after.fid})`] : []),
+  ];
+  return 'SELECT f.rowid AS fid, f.source, f.created_at, f.trace_id, t.grp AS trace_grp, t.turn_id AS trace_turn_id, t.truncated, t.trace FROM answer_feedback f '
+    + "LEFT JOIN group_agent_traces t ON f.source = 'group' AND f.trace_id IS NOT NULL AND instr(f.trace_id, ':') > 0 "
+    + "AND t.grp = substr(f.trace_id, 1, instr(f.trace_id, ':') - 1) AND t.turn_id = substr(f.trace_id, instr(f.trace_id, ':') + 1) "
+    + `WHERE ${where.join(' AND ')} ORDER BY f.created_at, f.rowid LIMIT ${input.page}`;
 }
 
 export interface FeedbackPlan { env: ExportEnv; from: string; to: string; limit?: number; page: number; out: string; print: boolean }
@@ -70,19 +106,20 @@ export async function exportFeedback(plan: FeedbackPlan, io: { run?: RunWrangler
     const rows = wranglerRows(await run(args)).slice(0, page);
     for (const row of rows) {
       summary.feedback += 1;
-      const channel = String(row.channel ?? 'unknown').replace(/[^a-z_-]/g, '').slice(0, 16) || 'unknown';
+      const channel = String(row.source ?? 'unknown').replace(/[^a-z_-]/g, '').slice(0, 16) || 'unknown';
       summary.byChannel[channel] = (summary.byChannel[channel] ?? 0) + 1;
       let trace: unknown;
       try { trace = typeof row.trace === 'string' ? JSON.parse(row.trace) : undefined; } catch { trace = undefined; }
       const hasTrace = trace !== undefined;
       const truncated = hasTrace && row.truncated === 1;
+      const traceId = publicTraceId(channel, row.trace_id, row.trace_turn_id);
       if (hasTrace) {
         summary.withTrace += 1;
         if (truncated) summary.truncated += 1;
-        const key = `${String(row.trace_grp)}:${String(row.trace_id)}`;
+        const key = `${String(row.trace_grp)}:${String(row.trace_turn_id ?? traceId ?? '')}`;
         if (!seen.has(key)) { seen.add(key); summary.traces += 1; appendJournalLine(traces, JSON.stringify(trace)); }
       } else summary.withoutTrace += 1;
-      const line: ManifestLine = { case: `bad-${summary.feedback}`, channel, feedbackAt: String(row.created_at), traceId: row.trace_id == null ? null : String(row.trace_id), hasTrace, truncated };
+      const line: ManifestLine = { case: `bad-${summary.feedback}`, channel, feedbackAt: String(row.created_at), traceId, hasTrace, truncated };
       appendJournalLine(manifest, JSON.stringify(line));
     }
     const last = rows.at(-1);
