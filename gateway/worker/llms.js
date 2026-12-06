@@ -14,7 +14,6 @@ const PAGE_NOTES = {
   "/interviews": "面经",
   "/trends": "趋势",
   "/about": "关于夹夹",
-  "/about/architecture": "架构说明",
   "/updates": "更新公告",
 };
 

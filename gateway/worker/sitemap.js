@@ -14,7 +14,7 @@ const PAGE_SIZE = 50;
 // 50 条一页，最多 2,000 页（10 万条问答）。再多要换成直接读表，不能靠翻页。
 const MAX_PAGES = 2_000;
 // 访客能打开、而且不带查询参数也有内容的页面。登录、账号、搜索、后台不列。
-export const SITEMAP_PAGES = ["/", "/entries", "/discussions", "/topics", "/trends", "/about", "/about/architecture", "/updates"];
+export const SITEMAP_PAGES = ["/", "/entries", "/discussions", "/topics", "/trends", "/about", "/updates"];
 // 面经和周报按内容决定（#1335），口径和导航的「空栏目收起」（dashboard-ui/src/public/nav-presence.ts，#449/#516）一致：
 // 面经看公开列表 total > 0；周报看日期最新的一篇距今不超过 14 个 UTC 日（含第 14 天）。读不到按收起，不列。
 export const REPORT_FRESH_DAYS = 14;

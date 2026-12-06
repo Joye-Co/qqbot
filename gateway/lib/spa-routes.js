@@ -2,7 +2,7 @@
 // 源站 src/dashboard/server.ts 另有一份，改这里时要同步（test/dashboard-http.ts 会检查）。
 // 旧精华地址 /knowledge 和 /k/<id> 不在这里：Worker 把它们 301 走（worker/legacy-knowledge.js，#906）。
 import { parseReportPath } from "./report-permalink.js";
-export const SPA_ROUTES = ["/", "/index.html", "/admin", "/admin/", "/discussions", "/community", "/trends", "/reports", "/interviews", "/about", "/about/architecture", "/picks", "/ideas", "/ideas/", "/topics", "/entries", "/search", "/login", "/account", "/account/bind", "/home", "/home/profile", "/updates", "/unsubscribe"];
+export const SPA_ROUTES = ["/", "/index.html", "/admin", "/admin/", "/discussions", "/community", "/trends", "/reports", "/interviews", "/about", "/picks", "/ideas", "/ideas/", "/topics", "/entries", "/search", "/login", "/account", "/account/bind", "/home", "/home/profile", "/updates", "/unsubscribe"];
 const TOPIC_PAGE = /^\/topics\/[a-z0-9-]{1,40}(?:\/[a-z0-9-]{1,40})?$/;
 // #794: one answer, /a/<id>-<slug> with the slug percent-encoded. gateway/worker/entry-page.js answers it.
 const ENTRY_PAGE = /^\/a\/(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2}){1,1000}$/;

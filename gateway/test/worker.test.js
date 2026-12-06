@@ -47,18 +47,6 @@ test("API fails closed on missing or disallowed host; unknown /api/* paths retur
   }
 });
 
-test("static: /about/architecture serves its prerendered shell (#1062)", async () => {
-  const files = {
-    "/index.html": "<html><head></head><body><div id=\"root\"></div></body></html>",
-    "/architecture.html": "<html><head><title>技术架构 · 夹夹</title></head><body><div id=\"root\"><article id=\"architecture-ssr\"></article></div></body></html>",
-  };
-  const site = env({ ASSETS: assets(files) });
-  const res = await worker.fetch(req("/about/architecture"), site);
-  assert.equal(res.status, 200);
-  assert.match(await res.text(), /architecture-ssr/);
-  assert.equal((await worker.fetch(req("/architecture.html"), site)).status, 404);
-});
-
 test("static: /updates serves its prerendered shell, decorated like index.html; a build without it falls back (#1002)", async () => {
   const files = { "/index.html": "<html><head></head><body><div id=\"root\"></div></body></html>", "/updates.html": "<html><head><title>更新公告 · 夹夹</title></head><body><div id=\"root\"><article id=\"updates-ssr\"></article></div></body></html>" };
   const site = env({ ASSETS: assets(files), UMAMI_DEBUG: "1" });
@@ -81,7 +69,7 @@ test("static: /updates serves its prerendered shell, decorated like index.html; 
 test("static: SPA routes serve the shell, hashed assets, robots and site icons are served, everything else is 404", async () => {
   const e = env();
   const site = { ...e, ASSETS: assets({ "/favicon.ico": "i", "/favicon.svg": "<svg/>", "/apple-touch-icon.png": "p", "/og.png": "p", "/mail-mascot.png": "p" }) };
-  for (const path of ["/", "/index.html", "/admin", "/admin/", "/discussions", "/trends", "/reports", "/interviews", "/about", "/about/architecture", "/picks", "/topics", "/entries", "/search", "/login", "/account", "/account/bind", "/home", "/home/profile", "/updates"]) {
+  for (const path of ["/", "/index.html", "/admin", "/admin/", "/discussions", "/trends", "/reports", "/interviews", "/about", "/picks", "/topics", "/entries", "/search", "/login", "/account", "/account/bind", "/home", "/home/profile", "/updates"]) {
     const res = await worker.fetch(req(path), e);
     assert.equal(res.status, 200, path);
     assert.equal(await res.text(), "<!doctype html>", path);

@@ -5,13 +5,12 @@ import { defineConfig } from "vite";
 import { woff2Only } from "./font-woff2-only.ts";
 import { siteImages, siteUrl } from "./site-images.ts";
 import { releaseNotes } from "./release-notes.ts";
-import { architectureShell } from "./architecture-shell.ts";
 
 const url = siteUrl(process.env.SITE_URL);
 
 export default defineConfig({
   // releaseNotes: the 更新公告 page's releases and its prerendered updates.html (#1002).
-  plugins: [react(), tailwindcss(), woff2Only(), siteImages({ root: import.meta.dirname, url }), releaseNotes({ root: import.meta.dirname, url }), architectureShell({ root: import.meta.dirname, url })],
+  plugins: [react(), tailwindcss(), woff2Only(), siteImages({ root: import.meta.dirname, url }), releaseNotes({ root: import.meta.dirname, url })],
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
   server: { proxy: { "/api": "http://127.0.0.1:3011" } },
   build: {

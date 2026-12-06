@@ -120,7 +120,6 @@ test("/about: fixed body, meta notice used and redacted, join text never written
   const { html, calls } = await visit("/about");
   assert.deepEqual(calls, ["/api/public/meta"]);
   assert.match(html, /<h2>隐私说明<\/h2>/);
-  assert.match(html, /<a href="\/about\/architecture">/);
   assert.doesNotMatch(html, /加群|123456789/);
   const down = await visit("/about", { fail: true });
   assert.equal(down.res.status, 200);

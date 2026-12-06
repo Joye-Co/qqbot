@@ -108,9 +108,9 @@ describe('假站点上的检查', () => {
   test('title 在清单内重复', async () => {
     site = goodSite();
     site.routes.set('/updates', { body: page('/updates', { title: '同一个标题' }) });
-    site.routes.set('/about/architecture', { body: page('/about/architecture', { title: '同一个标题' }) });
+    site.routes.set('/qa/1-q', { body: page('/qa/1-q', { title: '同一个标题' }) });
     const f = failures(await run()).filter(x => x.check === 'title');
-    assert.deepEqual(f.map(x => x.path).sort(), ['/about/architecture', '/updates']);
+    assert.deepEqual(f.map(x => x.path).sort(), ['/qa/1-q', '/updates']);
   });
 
   test('四种 UA 响应体不同', async () => {

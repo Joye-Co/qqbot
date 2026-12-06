@@ -139,12 +139,12 @@ test("past the per-file limit /sitemap.xml becomes an index and each shard holds
   const load = (path) => stub.fetch(`https://origin.example${path}`);
   const index = await (await buildSitemap("/sitemap.xml", SITE, load, { max: 10 })).text();
   assert.match(index, /<sitemapindex /);
-  // 8 always-listed pages + 2 folder pages + 25 Q&A = 35 → 4 files (interviews/reports are empty here and not listed).
+  // 7 always-listed pages + 2 folder pages + 25 Q&A = 34 → 4 files (interviews/reports are empty here and not listed).
   assert.deepEqual(locs(index), [1, 2, 3, 4].map((n) => `${SITE}/sitemap-${n}.xml`));
   const shards = [];
   for (const n of [1, 2, 3, 4]) shards.push(...locs(await (await buildSitemap(`/sitemap-${n}.xml`, SITE, load, { max: 10 })).text()));
-  assert.equal(shards.length, 35);
-  assert.equal(new Set(shards).size, 35);
+  assert.equal(shards.length, 34);
+  assert.equal(new Set(shards).size, 34);
   assert.equal(await buildSitemap("/sitemap-5.xml", SITE, load, { max: 10 }), undefined);
 });
 

@@ -25,7 +25,6 @@ export const NOT_DOCUMENTED: Readonly<Record<string, string>> = {
   '/index.html': '首页别名',
   '/ideas/': '/ideas 的结尾斜杠写法，同一页',
   '/unsubscribe': '邮件退订落地页，邮件订阅上线后再写',
-  '/about/architecture': '技术架构说明页，不是用户要操作的功能',
 };
 
 export const SITE_ENTRIES: readonly SiteEntry[] = [

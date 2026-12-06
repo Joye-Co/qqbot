@@ -1,6 +1,5 @@
 import { useEffect } from 'react'
 import { Mascot } from '@/components/site/Mascot'
-import { SITE_BRAND } from '@/brand/site-brand'
 import type { Meta } from '@/types'
 
 const STEPS = [
@@ -44,14 +43,6 @@ export function AboutPage({ meta }: { meta?: Meta }) {
           {meta.join.url && <a href={meta.join.url} target="_blank" rel="noopener noreferrer nofollow" className="flex h-12 items-center rounded-2xl bg-primary px-6 text-[15px] font-bold text-primary-foreground no-underline">{meta.join.label ?? '去加入'}</a>}
         </section>
       )}
-
-      <section className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))' }}>
-        <a href="/about/architecture" className="flex flex-col gap-2 rounded-[22px] border bg-card p-7 no-underline transition-colors hover:border-primary/40">
-          <h2 className="font-heading text-2xl text-foreground">技术架构</h2>
-          <p className="text-[15px] leading-7 text-muted-foreground">{SITE_BRAND.botName}如何把 QQ 群、服务端运行时与 {SITE_BRAND.siteDomain} 公开站拼在一起：组件分工、数据流与发布方式（不含源码与密钥）。</p>
-          <span className="text-sm font-bold text-link">阅读架构说明 →</span>
-        </a>
-      </section>
 
       <section className="grid gap-6" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(420px, 100%), 1fr))' }}>
         <div className="flex flex-col gap-3.5 rounded-[22px] border bg-card p-7">

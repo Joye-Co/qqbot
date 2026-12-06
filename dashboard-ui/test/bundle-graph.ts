@@ -36,7 +36,6 @@ function cacheKey(): string {
     'dashboard-ui/tsconfig.json',
     'dashboard-ui/tsconfig.app.json',
     'dashboard-ui/tsconfig.node.json',
-    'dashboard-ui/architecture-shell.ts',
     'dashboard-ui/font-woff2-only.ts',
     'dashboard-ui/release-notes.ts',
     'dashboard-ui/site-images.ts',

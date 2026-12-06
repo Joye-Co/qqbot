@@ -38,7 +38,6 @@ export const FIXED_PAGES = [
   { path: '/about', pending: ALL, slice: '#1367' },
   { path: '/picks', pending: ALL, slice: '#1367' },
   { path: '/updates', pending: ['jsonld'], slice: '#1370' },
-  { path: '/about/architecture', pending: ['jsonld'], slice: '#1370' },
 ];
 // 从 sitemap 抽样的页面：正文已经是服务端输出，JSON-LD 归 #795，语义化和相关链接归 #1368。
 export const SAMPLE_PENDING = {

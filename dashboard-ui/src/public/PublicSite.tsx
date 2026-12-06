@@ -45,7 +45,6 @@ const InterviewsPage = lazy(() => import('./InterviewsPage').then(m => ({ defaul
 const ReportsPage = lazy(() => import('./ReportsPage').then(m => ({ default: m.ReportsPage })))
 const TrendsPage = lazy(() => import('./TrendsPage').then(m => ({ default: m.TrendsPage })))
 const AboutPage = lazy(() => import('./AboutPage').then(m => ({ default: m.AboutPage })))
-const ArchitecturePage = lazy(() => import('./ArchitecturePage').then(m => ({ default: m.ArchitecturePage })))
 const LibraryPage = lazy(() => import('./LibraryPage').then(m => ({ default: m.LibraryPage })))
 const TopicsPage = lazy(() => import('./TopicsPage').then(m => ({ default: m.TopicsPage })))
 const EntryPage = lazy(() => import('./EntryPage').then(m => ({ default: m.EntryPage })))
@@ -84,7 +83,7 @@ export function PublicSite() {
   useLayoutEffect(() => { document.title = title }, [title])
   const meta = useResource<Meta>('/api/public/meta', { publicOnly: true, validate: isObject })
   const mcpOn = mcpOnFrom(meta.data)
-  const closed = meta.data && !meta.data.enabled && route.page !== 'about' && route.page !== 'architecture' && route.page !== 'updates'
+  const closed = meta.data && !meta.data.enabled && route.page !== 'about' && route.page !== 'updates'
   const stats = useEntryStats()
   const sections = useSectionOpen(meta.data?.environment, location.search)
   const layout = useNavLayout()
@@ -143,7 +142,6 @@ export function PublicSite() {
     : route.page === 'reports' ? <ReportsPage id={route.id} />
     : route.page === 'trends' ? <TrendsPage />
     : route.page === 'about' ? <AboutPage meta={meta.data} />
-    : route.page === 'architecture' ? <ArchitecturePage />
     : route.page === 'topics' ? <TopicsPage id={route.id} sub={route.sub} />
     : route.page === 'library' ? <LibraryPage />
     : route.page === 'entry' ? <EntryPage id={route.id} />

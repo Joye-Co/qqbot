@@ -211,7 +211,7 @@ async function serveShell(request, env, canonical) {
 
 // #1002: /updates has its own shell, prerendered at build time with the release notes in it
 // (dashboard-ui/release-notes.ts), so crawlers read them without running the app. A build without it gets index.html.
-const PRERENDERED = new Map([["/updates", "/updates.html"], ["/about/architecture", "/architecture.html"]]);
+const PRERENDERED = new Map([["/updates", "/updates.html"]]);
 const SHELLS = new Set(["/index.html", ...PRERENDERED.values()]);
 
 export async function serveStatic(request, env, canonical) {

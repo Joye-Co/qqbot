@@ -9,7 +9,7 @@ import { runEntry } from './bundle-dom.ts'
 // Measured at 432b7d8 (#1344 merged): entry chunk 760,891 bytes, 186,203 brotli (quality 11, node:zlib defaults).
 const BASELINE_ENTRY_BROTLI = 186_203
 const BASELINE_ENTRY_BYTES = 760_891
-const PAGES = ['QaPage', 'CommunityPage', 'PicksPage', 'InterviewsPage', 'ReportsPage', 'TrendsPage', 'AboutPage', 'ArchitecturePage', 'LibraryPage', 'TopicsPage', 'EntryPage', 'ContributorPage', 'SearchPage', 'LoginPage', 'AccountPage', 'BindPage', 'WorkspacePage', 'ProfilePage', 'UpdatesPage', 'WeeklyPage', 'McpPage']
+const PAGES = ['QaPage', 'CommunityPage', 'PicksPage', 'InterviewsPage', 'ReportsPage', 'TrendsPage', 'AboutPage', 'LibraryPage', 'TopicsPage', 'EntryPage', 'ContributorPage', 'SearchPage', 'LoginPage', 'AccountPage', 'BindPage', 'WorkspacePage', 'ProfilePage', 'UpdatesPage', 'WeeklyPage', 'McpPage']
 // A string that only the markdown renderer (SafeMarkdown) contains.
 const MARKDOWN_MARKER = '[图片不公开展示]'
 

@@ -1,5 +1,5 @@
 // 公开页服务端输出共用的站内导航（#1446，总 issue #1363）。纯 HTML 字符串，不带脚本。
-// 不跑 JS 的访问者（agent、爬虫、链接预览）靠它从 /updates、/about/architecture 走到别的公开页。
+// 不跑 JS 的访问者（agent、爬虫、链接预览）靠它从 /updates 走到别的公开页。
 // 同一份清单对所有 UA 相同；只列公开页，不列 /admin、/account 等需要登录的路径。
 export const PUBLIC_NAV_LINKS = [
   { href: "/", label: "首页" },
@@ -10,7 +10,6 @@ export const PUBLIC_NAV_LINKS = [
   { href: "/interviews", label: "面经" },
   { href: "/trends", label: "趋势" },
   { href: "/about", label: "关于夹夹" },
-  { href: "/about/architecture", label: "技术架构" },
   { href: "/updates", label: "更新公告" },
 ];
 

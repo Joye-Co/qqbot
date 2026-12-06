@@ -21,7 +21,6 @@ export function aboutDocument(meta) {
     "<h2>这里的内容是怎么来的</h2>",
     `<ol>${STEPS.map(([title, body]) => `<li><strong>${esc(title)}</strong>：${esc(body)}</li>`).join("")}</ol>`,
     "<h2>夹夹是谁</h2><p>夹夹在群里叫「副校长」，在群里 @ 它就能提问。</p>",
-    '<h2>技术架构</h2><p><a href="/about/architecture">阅读架构说明</a>：组件分工、数据流与发布方式（不含源码与密钥）。</p>',
     "<h2>隐私说明</h2><ul>",
     "<li>只公开审核通过的群聊文字；图片、语音、私聊和开发管理记录都不公开。</li>",
     "<li>发言人以稳定的化名出现，不显示 QQ 号。</li>",

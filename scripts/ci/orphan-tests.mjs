@@ -40,7 +40,6 @@ export const LEGACY_SRC_READ_FILES = [
   'dashboard-ui/test/agent.test.ts',
   'dashboard-ui/test/agui.test.ts',
   'dashboard-ui/test/analytics.test.ts',
-  'dashboard-ui/test/architecture-page.test.ts',
   'dashboard-ui/test/discussion-search.test.ts',
   'dashboard-ui/test/foundation.test.ts',
   'dashboard-ui/test/login-cta-placements.test.ts',

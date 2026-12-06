@@ -3,7 +3,7 @@ import path from 'node:path';
 import { ROBOTS, SITE_FILES } from '../lib/site-files.js';
 /** Only the Vite shell, the prerendered 更新公告 shell (#1002), the fixed site icons/share card and content-hashed
  * browser assets are publishable. Never copy a directory recursively: reject unexpected files, directories and symlinks. */
-const SHELLS = ['index.html', 'updates.html', 'architecture.html'];
+const SHELLS = ['index.html', 'updates.html'];
 // #1035: the newest release for the Worker's release mail. Read through the ASSETS binding only; serveStatic does not serve it.
 const DATA = ['release-latest.json'];
 export function collectStaticOutput(root) {

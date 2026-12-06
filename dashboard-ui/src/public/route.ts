@@ -7,7 +7,7 @@ import { qaTitle } from '../../../gateway/lib/qa-document.js'
 import { parseReportPath, reportPath } from '../../../gateway/lib/report-permalink.js'
 
 /** `picks` is the 推荐 list at /topics?filter=picks (#905). The old /knowledge and /k/<id> are 301s in the Worker (#906). */
-export type Page = 'home' | 'qa' | 'community' | 'picks' | 'interviews' | 'reports' | 'trends' | 'about' | 'architecture' | 'library' | 'entry' | 'search' | 'login' | 'account' | 'bind' | 'workspace' | 'profile' | 'topics' | 'contributor' | 'updates' | 'unsubscribe' | 'weekly' | 'ideas' | 'mcp' | 'notfound'
+export type Page = 'home' | 'qa' | 'community' | 'picks' | 'interviews' | 'reports' | 'trends' | 'about' | 'library' | 'entry' | 'search' | 'login' | 'account' | 'bind' | 'workspace' | 'profile' | 'topics' | 'contributor' | 'updates' | 'unsubscribe' | 'weekly' | 'ideas' | 'mcp' | 'notfound'
 export type Route = { page: Page; id: string; sub?: string }
 
 // #1208: /weekly is the list, /weekly/<Monday's date> one week. Same shape as gateway/lib/spa-routes.js.
@@ -16,7 +16,7 @@ const WEEKLY_PATH = /^\/weekly(?:\/(\d{4}-\d{2}-\d{2}))?$/
 const CONTRIBUTOR_PAGE = /^\/u\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2}){1,200})$/
 const PATHS: Record<string, Page> = {
   '/': 'home', '/index.html': 'home', '/discussions': 'qa', '/community': 'community',
-  '/interviews': 'interviews', '/reports': 'reports', '/trends': 'trends', '/about': 'about', '/about/architecture': 'architecture',
+  '/interviews': 'interviews', '/reports': 'reports', '/trends': 'trends', '/about': 'about',
   '/picks': 'library', '/ideas': 'ideas', '/ideas/': 'ideas', '/entries': 'entry', '/search': 'search',
   '/login': 'login', '/account': 'account', '/account/bind': 'bind', '/home': 'workspace', '/home/profile': 'profile', '/updates': 'updates', '/unsubscribe': 'unsubscribe',
   // #1188: the MCP introduction. The Worker also writes its article into the shell (gateway/lib/mcp-intro.js); it exists only where MCP is on.
@@ -87,7 +87,7 @@ export function parseRoute(pathname: string, search: string): Route {
   // /topics is the visitor topic page (#532), including /topics/<slug>/<sub>.
   if (page === 'entry' && !id) return { page: 'library', id: '' }
   if (page === 'library') return { page, id: '' }
-  return { page, id: ['notfound', 'search', 'login', 'account', 'bind', 'workspace', 'profile', 'picks', 'updates', 'unsubscribe', 'architecture', 'mcp'].includes(page) ? '' : id }
+  return { page, id: ['notfound', 'search', 'login', 'account', 'bind', 'workspace', 'profile', 'picks', 'updates', 'unsubscribe', 'mcp'].includes(page) ? '' : id }
 }
 
 /** The visitor homepage. Signed-in readers leave it for the workspace (#544).
@@ -233,7 +233,7 @@ export const navLabelFor = (page: Page) => ({ qa: '原始讨论', community: '�
 const HOME_TITLE = '夹夹 · Agent 工程踩坑问答'
 const PAGE_TITLE: Partial<Record<Page, string>> = {
   entry: '答案', qa: '原始讨论', community: '社区讨论', search: '搜索', login: '登录', account: '账号设置', bind: '绑定 QQ', trends: '讨论趋势',
-  notfound: '找不到页面', picks: '推荐', about: '关于夹夹', contributor: '贡献者', architecture: '技术架构', updates: '更新公告', profile: '我的画像', weekly: '每周精选', ideas: '点子墙', mcp: '接入 MCP',
+  notfound: '找不到页面', picks: '推荐', about: '关于夹夹', contributor: '贡献者', updates: '更新公告', profile: '我的画像', weekly: '每周精选', ideas: '点子墙', mcp: '接入 MCP',
 }
 /** The browser tab. Home keeps the site title; every other page names itself, including 讨论趋势 (#545).
  * Names follow #417: the site is only 夹夹, 条目 is 答案 and 问答 is 原始讨论 to visitors. */
