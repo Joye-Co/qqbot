@@ -78,6 +78,34 @@ export type Query = Record<string, string | number | boolean | undefined>;
 /** Every field group of an observation: identity, timing, input/output, metadata, model, usage, cost, trace context. */
 export const ALL_FIELDS = "core,basic,time,io,metadata,model,usage,metrics,trace_context";
 
+export interface DatasetSummary {
+  id: string;
+  name: string;
+  description?: string | null;
+  metadata?: Record<string, unknown> | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AnnotationQueue {
+  id: string;
+  name: string;
+  description?: string | null;
+  scoreConfigIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AnnotationQueueItem {
+  id: string;
+  queueId: string;
+  objectId: string;
+  objectType: string;
+  status: "PENDING" | "COMPLETED" | string;
+  completedAt?: string | null;
+  createdAt: string;
+}
+
 type Fetch = typeof fetch;
 
 export class LangfuseReader {
@@ -125,6 +153,38 @@ export class LangfuseReader {
     const all: Observation[] = [];
     for await (const observation of this.observations({ traceId, fields: ALL_FIELDS })) all.push(observation);
     return all.sort((a, b) => Number(!a.isRootObservation) - Number(!b.isRootObservation) || a.startTime.localeCompare(b.startTime));
+  }
+
+  /** Page-based list helper for endpoints that use page/totalPages rather than cursor. */
+  async paged<T>(path: string, query: Query = {}, maxPages = 20): Promise<T[]> {
+    const out: T[] = [];
+    for (let page = 1; page <= maxPages; page++) {
+      const res = await this.get<{ data: T[]; meta?: { totalPages?: number } }>(path, { limit: 100, ...query, page });
+      out.push(...(res.data ?? []));
+      if (page >= (res.meta?.totalPages ?? 1)) break;
+    }
+    return out;
+  }
+
+  /** Lists all Langfuse datasets. */
+  datasets(): Promise<DatasetSummary[]> {
+    return this.paged<DatasetSummary>("v2/datasets");
+  }
+
+  /** Total items in one dataset (fetches limit=1 to read meta.totalItems). */
+  async datasetItemCount(datasetName: string): Promise<number> {
+    const res = await this.get<{ data: unknown[]; meta?: { totalItems?: number } }>("dataset-items", { datasetName, limit: 1 });
+    return res.meta?.totalItems ?? res.data.length;
+  }
+
+  /** Lists all annotation queues. */
+  annotationQueues(): Promise<AnnotationQueue[]> {
+    return this.paged<AnnotationQueue>("annotation-queues");
+  }
+
+  /** Lists items in one annotation queue. */
+  annotationQueueItems(queueId: string): Promise<AnnotationQueueItem[]> {
+    return this.paged<AnnotationQueueItem>(`annotation-queues/${encodeURIComponent(queueId)}/items`);
   }
 }
 

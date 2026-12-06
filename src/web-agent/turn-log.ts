@@ -19,6 +19,8 @@ export interface TurnLog {
   viewer: { kind: 'guest'; key: string } | { kind: 'account'; userId: string };
   /** 'qq' is the shared QQ private thread; 'web' a new thread; 'thread' a follow-up. */
   target: 'guest' | 'web' | 'thread' | 'qq';
+  /** Entry channel: 'mcp' when invoked via /mcp ask, otherwise 'web'. */
+  channel?: 'web' | 'mcp';
   threadId?: string;
   origin?: string;
   page?: { kind: 'qa' | 'entry'; id: string };

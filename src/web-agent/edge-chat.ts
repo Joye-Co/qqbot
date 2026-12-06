@@ -62,6 +62,8 @@ export interface EdgeChatDeps {
   turnId?: string;
   /** #1546: register show_answer_card / show_topic_card for this turn. Set only by the AG-UI path (the panel switch); default off. */
   cards?: boolean;
+  /** Entry channel for observability: 'mcp' when invoked via /mcp ask, otherwise 'web'. */
+  channel?: 'web' | 'mcp';
 }
 
 const quiet = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => {
@@ -161,6 +163,7 @@ export async function edgeChat(viewer: EdgeViewer, rawMessage: unknown, emit: Ed
       v: 1, id: turnId, at: new Date(started).toISOString(), ms: 0,
       viewer: account ? { kind: 'account', userId: account.userId } : { kind: 'guest', key: (viewer as { guestKey: string }).guestKey },
       target: 'guest' in target ? 'guest' : 'qq' in target ? 'qq' : 'id' in target ? 'thread' : 'web',
+      ...(deps.channel ? { channel: deps.channel } : {}),
       ...('id' in target ? { threadId: target.id } : {}),
       ...('origin' in target ? { origin: target.origin } : {}),
       ...(ref ? { page: ref } : {}),

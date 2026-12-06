@@ -213,6 +213,72 @@ function toolOutput(result: Message | undefined): string | undefined {
   return parts.every(part => part.type === "text") ? parts.map(part => part.text ?? "").join("\n") : JSON.stringify(parts);
 }
 
+/** Compact, bounded tool call + result summary surfaced on root AGENT metadata so single-span online evaluators can verify grounding. */
+export interface ToolEvidenceItem {
+  name: string;
+  args?: string;
+  output?: string;
+  isError?: boolean;
+}
+
+const clipText = (text: string, max: number) => text.length > max ? `${text.slice(0, Math.max(0, max - 1))}…` : text;
+
+export function summarizeToolEvidence(
+  attempts: readonly TracedAttempt[],
+  limits: { maxItems?: number; maxArgsChars?: number; maxOutputChars?: number; maxTotalChars?: number } = {},
+): ToolEvidenceItem[] {
+  const maxItems = limits.maxItems ?? 12;
+  const maxArgsChars = limits.maxArgsChars ?? 300;
+  const maxOutputChars = limits.maxOutputChars ?? 1_000;
+  const maxTotalChars = limits.maxTotalChars ?? 8_000;
+  const items: ToolEvidenceItem[] = [];
+  let budget = maxTotalChars;
+  for (const attempt of attempts) {
+    const messages = attempt.messages as Message[];
+    for (const message of messages) {
+      if (message?.role !== "assistant" || !Array.isArray(message.content)) continue;
+      for (const block of message.content) {
+        if (block?.type !== "toolCall" || !block.name) continue;
+        if (items.length >= maxItems || budget <= 0) return items;
+        const result = block.id ? messages.find(other => other?.role === "toolResult" && other.toolCallId === block.id) : undefined;
+        const rawArgs = block.arguments !== undefined ? JSON.stringify(block.arguments) : undefined;
+        const args = rawArgs && rawArgs !== "{}" ? clipText(rawArgs, Math.min(maxArgsChars, budget)) : undefined;
+        if (args) budget -= args.length;
+        const rawOut = toolOutput(result)?.trim();
+        const output = rawOut && budget > 0 ? clipText(rawOut, Math.min(maxOutputChars, budget)) : undefined;
+        if (output) budget -= output.length;
+        items.push({
+          name: block.name,
+          ...(args ? { args } : {}),
+          ...(output ? { output } : {}),
+          ...(result?.isError ? { isError: true } : {}),
+        });
+      }
+    }
+  }
+  return items;
+}
+
+/** Extracts public qa/topic ids passed to show_answer_card / show_topic_card tools in the trace. */
+export function extractCardToolIds(attempts: readonly TracedAttempt[]): string[] {
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const attempt of attempts) {
+    for (const message of attempt.messages as Message[]) {
+      if (message?.role !== "assistant" || !Array.isArray(message.content)) continue;
+      for (const block of message.content) {
+        if (block?.type !== "toolCall" || (block.name !== "show_answer_card" && block.name !== "show_topic_card")) continue;
+        const args = block.arguments as { qaId?: unknown; topicId?: unknown } | undefined;
+        const raw = block.name === "show_answer_card" ? args?.qaId : args?.topicId;
+        if (typeof raw !== "string" || !raw.trim()) continue;
+        const key = `${block.name === "show_answer_card" ? "qa" : "topic"}:${raw.trim()}`;
+        if (!seen.has(key)) { seen.add(key); ids.push(key); }
+      }
+    }
+  }
+  return ids;
+}
+
 const numberOrUndefined = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : undefined;
 
 function compact(record: Record<string, number | undefined>): Record<string, number> {

@@ -366,13 +366,14 @@ async function chat(request: Request, env: EdgeEnv, deps: EdgeHttpDeps, host: st
     tail = tail.then(() => writer!.write(bytes));
     return tail;
   };
+  const channel = forcedViewerOf(request) ? 'mcp' as const : 'web' as const;
   const result = await edgeChat(who, body.message, {
     delta: text => { void event('delta', { text }); },
     replace: text => { void event('replace', { text }); },
     status: phase => { void event('status', { phase }); },
     tool: call => { void event('tool', call); },
   }, request.signal, {
-    sql, ask, limits, now, visitorScope, qqMemory: qqMemoryOf(deps, sql), profileFor: webProfile(env, sql, now), ...(body.turnId ? { turnId: body.turnId } : {}), ...(deps.cards ? { cards: true } : {}),
+    sql, ask, limits, now, visitorScope, qqMemory: qqMemoryOf(deps, sql), profileFor: webProfile(env, sql, now), ...(body.turnId ? { turnId: body.turnId } : {}), ...(deps.cards ? { cards: true } : {}), channel,
   }, body.context, body.threadId, body.sources);
   const turnLog = deps.turnLog ?? (env.AGENT_LOG_BUCKET ? r2TurnLog(env.AGENT_LOG_BUCKET) : undefined);
   const logged = 'log' in result ? result.log : undefined;

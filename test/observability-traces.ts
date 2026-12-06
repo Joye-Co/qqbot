@@ -217,7 +217,30 @@ test("a web turn: the trace has the context the model saw (profile block include
   assert.equal((call.input as { context: string }).context, "群友画像：喜欢 Rust");
   assert.equal(call.attempts[0]!.messages.length, 2);
   assert.equal(call.error, undefined);
+  assert.equal(call.metadata?.channel, "web");
+  assert.equal(call.metadata?.hasAnswer, true);
   assert.match(webTurnTrace({ ...log, status: "timeout" }).error ?? "", /timeout/);
+
+  const mcpCall = webTurnTrace({
+    ...log,
+    channel: "mcp",
+    trace: {
+      model: "m-1",
+      system: "S",
+      messages: [
+        { role: "user", content: "Q", timestamp: Date.parse(AT) },
+        { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "show_answer_card", arguments: { qaId: "abcdef12" } }], timestamp: Date.parse(AT) + 5 },
+        { role: "toolResult", toolCallId: "c1", content: [{ type: "text", text: "shown" }], timestamp: Date.parse(AT) + 6 },
+        { role: "assistant", content: [{ type: "text", text: "A" }], timestamp: Date.parse(AT) + 10 },
+      ],
+    },
+  });
+  assert.equal(mcpCall.metadata?.channel, "mcp");
+  assert.ok(mcpCall.tags?.includes("mcp-ask"));
+  assert.deepEqual(mcpCall.metadata?.renderedCards, ["qa:abcdef12"]);
+  assert.equal(mcpCall.metadata?.toolCallCount, 1);
+  assert.deepEqual((mcpCall.metadata?.toolEvidence as { name: string; output?: string }[])[0]?.name, "show_answer_card");
+  assert.deepEqual((mcpCall.metadata?.toolEvidence as { name: string; output?: string }[])[0]?.output, "shown");
 });
 
 test("the exporter: gzipped OTLP JSON to <endpoint>/v1/traces with the bearer token; a 503 is tried three times, a 401 once; it never throws", async () => {

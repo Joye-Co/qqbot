@@ -6,7 +6,7 @@
 import type { GroupTurnInput } from "./loop.js";
 import type { StagedCardImage } from "./card-image.js";
 import type { TurnTrace } from "./turn-log.js";
-import { localDay, type CallTrace, type OutputMedia } from "../observability/llm-trace.js";
+import { localDay, summarizeToolEvidence, type CallTrace, type OutputMedia } from "../observability/llm-trace.js";
 
 export const GROUP_TURN_KIND = "group-turn";
 
@@ -56,6 +56,9 @@ export function groupTurnTrace(input: GroupTurnInput, end: TurnEnd, trace: TurnT
     : undefined;
   // The session is the group's day of the message (the router's time), else of when the turn ran.
   const asked = Date.parse(input.at ?? "");
+  const attempts = exported?.attempts ?? trace.attempts;
+  const toolEvidence = summarizeToolEvidence(attempts);
+  const hasAnswer = Boolean(end.answer?.trim());
   return {
     kind: GROUP_TURN_KIND,
     key: groupTurnKey(input.groupId, input.turnId),
@@ -87,6 +90,7 @@ export function groupTurnTrace(input: GroupTurnInput, end: TurnEnd, trace: TurnT
       ...(input.at ? { at: input.at } : {}),
       role,
       status: facts.status,
+      hasAnswer,
       provider: end.provider || undefined,
       model: end.model || undefined,
       fallback: end.fallback || undefined,
@@ -95,6 +99,8 @@ export function groupTurnTrace(input: GroupTurnInput, end: TurnEnd, trace: TurnT
       notice: facts.notice,
       delivery: end.delivery,
       tools: end.tools.length ? end.tools : undefined,
+      toolCallCount: toolEvidence.length,
+      ...(toolEvidence.length ? { toolEvidence } : {}),
       toolFailures: trace.toolFailures?.length ? trace.toolFailures : undefined,
       ...(cardMeta ? { cards: cardMeta, cardCount: cardMeta.length } : {}),
       profileFacts: trace.profile?.facts,
@@ -103,9 +109,9 @@ export function groupTurnTrace(input: GroupTurnInput, end: TurnEnd, trace: TurnT
       skipped: facts.skipped?.length ? facts.skipped : undefined,
       error: facts.error,
     },
-    tags: [GROUP_TURN_KIND, facts.status, ...(end.model ? [end.model] : []), ...(facts.document ? ["document"] : []), ...(cards ? ["card"] : []), ...(end.fallback ? ["fallback"] : [])],
+    tags: [GROUP_TURN_KIND, facts.status, ...(end.model ? [end.model] : []), ...(facts.document ? ["document"] : []), ...(cards ? ["card"] : []), ...(end.fallback ? ["fallback"] : []), ...(!hasAnswer && !cards ? ["empty-answer"] : [])],
     ...(failed ? { error: failed } : {}),
     system: trace.system ?? "",
-    attempts: exported?.attempts ?? trace.attempts,
+    attempts,
   };
 }
