@@ -166,7 +166,7 @@ test('http-adapter: loopback proxy headers, incremental SSE, client abort, InFli
       const url = new URL(req.url);
       if (url.pathname === '/echo') {
         observedUrl = req.url;
-        observedIp = req.headers.get('cf-connecting-ip');
+        observedIp = req.headers.get('x-real-ip');
         ctx.waitUntil(bgDone);
         return Response.json({ ok: true });
       }
@@ -346,7 +346,7 @@ test('SqliteWorkflowRunner and ContentQueueBridge persist in kv_state with 0 ext
   }
 });
 
-test('configuredAsk direct DeepSeek uses deepseek-flash and api.deepseek.com when AI_GATEWAY_BASE is unset', async () => {
+test('configuredAsk direct DeepSeek uses deepseek-flash and api.deepseek.com', async () => {
   const seenUrls: string[] = [];
   const sseBody = [
     `data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', created: 1, model: 'deepseek-flash', choices: [{ index: 0, delta: { role: 'assistant', content: '直接命中 ' }, finish_reason: null }] })}\n\n`,

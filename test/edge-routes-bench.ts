@@ -85,7 +85,7 @@ export async function measure(raw: DatabaseSync, name: string, pathname: string,
     clearPublicReads();
     counter.reset();
     const start = performance.now();
-    const res = await worker.fetch(new Request(`https://${HOST}${target}`, { headers: { 'cf-connecting-ip': '203.0.113.10', cookie: `qb_dash=${TOKEN}` } }), env);
+    const res = await worker.fetch(new Request(`https://${HOST}${target}`, { headers: { 'x-real-ip': '203.0.113.10', cookie: `qb_dash=${TOKEN}` } }), env);
     const body = await res.text();
     return { status: res.status, body, stat: { ms: performance.now() - start, queries: counter.queries, rowsReturned: counter.rowsReturned, rowsScanned: counter.rowsScanned } };
   };

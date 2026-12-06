@@ -651,7 +651,7 @@ function docFetch(serve: Served | ((url: string) => Served) = () => Response.jso
 }
 
 const getAuthorize = (env: object, params: URLSearchParams, fetchDoc: unknown, viewer: Viewer = SIGNED_IN, now?: () => number) =>
-  handleOAuth(new Request(`https://${HOST}/oauth/authorize?${params}`, { headers: { "cf-connecting-ip": "203.0.113.9" } }), env, { session: session(viewer), fetchDoc, ...(now ? { now } : {}) });
+  handleOAuth(new Request(`https://${HOST}/oauth/authorize?${params}`, { headers: { "x-real-ip": "203.0.113.9" } }), env, { session: session(viewer), fetchDoc, ...(now ? { now } : {}) });
 const postAuthorize = (env: object, params: URLSearchParams, fetchDoc: unknown, now?: () => number) => handleOAuth(new Request(`https://${HOST}/oauth/authorize`, {
   method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ ...Object.fromEntries(params), decision: "allow" }),
 }), env, { session: session(SIGNED_IN), fetchDoc, ...(now ? { now } : {}) });

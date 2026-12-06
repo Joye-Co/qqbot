@@ -90,7 +90,7 @@ export async function handleAdminProfiles(request, env, now = Date.now) {
       const body = await readJson(request, 1024);
       const keys = body && typeof body === "object" && !Array.isArray(body) ? Object.keys(body).sort().join(",") : "";
       if (keys !== "enabled,group" || !validGroupId(body.group) || typeof body.enabled !== "boolean") return json(400, { error: "参数无效：要 {group, enabled}" });
-      await setGroupSwitch(sql, body.group, body.enabled, gate === "access" ? "access" : "password", now());
+      await setGroupSwitch(sql, body.group, body.enabled, "password", now());
       console.log({ event: "member_profile_switch", enabled: body.enabled });
     }
     return json(200, { groups: await listSwitches(sql), defaultEnabled: true, available: profilesOn(env) });

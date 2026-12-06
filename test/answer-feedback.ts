@@ -88,7 +88,7 @@ import { createFauxCore, fauxAssistantMessage, fauxText } from "@earendil-works/
 import { GroupAgent } from "../src/group-agent/object.js";
 import { D1GroupSessionStore } from "../src/group-agent/session-store.js";
 import { groupToolDeps } from "../src/group-agent/host-tools.js";
-import { groupLabel } from "../src/group-agent/gateway.js";
+import { groupLabel } from "../src/group-agent/group-label.js";
 
 test("#1205 /feedback on the group object: an answer's message id rates its turn; unknown quotes and non-feedback match nothing", async () => {
   const raw = new DatabaseSync(":memory:");

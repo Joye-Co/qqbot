@@ -26,9 +26,7 @@ const PROVIDER = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export type CredentialAlert = "authentication" | "authentication_unanswered";
 
 export interface AlertEnv {
-  /** Console variable. Without it the AI Gateway's CF_AIG_ENV, which both environments already set. */
   ENVIRONMENT?: string;
-  CF_AIG_ENV?: string;
   ALERT_WEBHOOK_URL?: string;
   ALERT_WEBHOOK_HEADER?: string;
   ALERT_WEBHOOK_HEADER_VALUE?: string;
@@ -36,14 +34,14 @@ export interface AlertEnv {
 }
 
 function environmentOf(env: AlertEnv): string {
-  const raw = env.ENVIRONMENT || env.CF_AIG_ENV;
+  const raw = env.ENVIRONMENT;
   return typeof raw === "string" && /^[a-z][a-z0-9_-]{0,31}$/.test(raw) ? raw : "unspecified";
 }
 
 export function alertText(kind: CredentialAlert, provider: string, environment = "staging"): string {
   const name = PROVIDER.test(provider) ? provider : "model";
   const outcome = kind === "authentication" ? "备用模型已作答" : "备用模型也未能作答";
-  return `[qqbot ${environment}] 群 Worker 模型凭据不可用（${name}），${outcome}。请检查群 Worker 的模型密钥或 AI Gateway 的 BYOK 设置。`;
+  return `[qqbot ${environment}] 群 Worker 模型凭据不可用（${name}），${outcome}。请检查群 Worker 的模型密钥。`;
 }
 
 export function alertPayload(kind: CredentialAlert, provider: string, env: AlertEnv, now: number) {

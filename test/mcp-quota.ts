@@ -51,7 +51,7 @@ async function rpc(env: object, method: string, params: Record<string, unknown> 
   const res = await worker.fetch(new Request(`https://${HOST}/mcp`, {
     method: "POST",
     headers: {
-      "content-type": "application/json", accept: "application/json, text/event-stream", "cf-connecting-ip": IP,
+      "content-type": "application/json", accept: "application/json, text/event-stream", "x-real-ip": IP,
       authorization: `Bearer ${keyOf("q")}`, "mcp-protocol-version": MODERN, "mcp-method": method, ...(params.name ? { "mcp-name": String(params.name) } : {}),
     },
     body: JSON.stringify({

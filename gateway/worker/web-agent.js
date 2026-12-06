@@ -1,6 +1,4 @@
-// Web 问夹夹 on the stateless Worker (#326, #1742). Always enabled in the Worker.
-// Chat, quota and threads read and write D1. Search is FTS5. The model call is pi-agent-core
-// through AI Gateway. There is no Durable Object and no Workflow.
+// Web 问夹夹 HTTP 入口 (#326, #1742)：读写 SQLite 对话/配额、FTS5 检索，经 pi-agent-core 直连模型提供方。
 import { handleWebAgent } from "../../src/web-agent/edge-http.js";
 import { AGUI_PATH, handleAgui } from "../../src/web-agent/agui.js";
 

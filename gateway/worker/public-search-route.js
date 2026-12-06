@@ -19,7 +19,7 @@ const SIGNAL_WINDOW_MS = 60_000;
 const signalWrites = new Map();
 export function clearSearchZeroLimit() { signalWrites.clear(); }
 function allowSignalWrite(request, now = Date.now()) {
-  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const ip = request.headers.get("x-real-ip") || "unknown";
   for (const [key, w] of signalWrites) if (now - w.start >= SIGNAL_WINDOW_MS) signalWrites.delete(key);
   const w = signalWrites.get(ip) ?? { start: now, n: 0 };
   signalWrites.set(ip, w);

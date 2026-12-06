@@ -33,7 +33,7 @@ function availabilityOf(list, m) {
   const found = list.find((a) => a.provider === m.provider && a.id === m.id);
   if (!found) return { available: false, note: "群 Worker 没有这个模型" };
   if (found.available) return { available: true };
-  return { available: false, note: `群 Worker 缺 ${typeof found.secret === "string" ? found.secret : "凭据"}，也没经 AI Gateway` };
+  return { available: false, note: `群 Worker 缺 ${typeof found.secret === "string" ? found.secret : "凭据"}` };
 }
 
 const ALIASES = () => [...modelChoices().primary, ...modelChoices().backup];
@@ -43,20 +43,14 @@ const named = (list) => (m) => {
 };
 const chain = (list, { primary, backup }) => [primary, ...backup].map(named(list));
 
-/** The web agent's model: either direct DeepSeek (when AI_GATEWAY_BASE is unset and DEEPSEEK_API_KEY is set) or the AI Gateway endpoint. */
+/** The web agent's model: direct DeepSeek when DEEPSEEK_API_KEY is set. */
 function webSurface(env) {
   const base = { key: "web", label: "网页夹夹", follows: false };
-  const gwBase = String(env.AI_GATEWAY_BASE || "").trim();
-  if (!gwBase && String(env.DEEPSEEK_API_KEY || "").trim()) {
+  if (String(env.DEEPSEEK_API_KEY || "").trim()) {
     const id = String(env.WEB_AGENT_MODEL || "").trim() || "deepseek-flash";
     return { ...base, models: [{ alias: null, provider: "deepseek-official", id, name: "DeepSeek 官方" }], note: "直连 DeepSeek 官方，不跟随这里的设置" };
   }
-  let provider = "";
-  try { provider = new URL(gwBase).pathname.replace(/\/$/, "").split("/").at(-1) || ""; } catch { provider = ""; }
-  if (!provider || String(env.AI_GATEWAY_TOKEN || "").length < 16) return { ...base, models: [], note: "网页夹夹的 AI Gateway 还没配置，回答会失败" };
-  const id = env.AI_GATEWAY_MODEL || "deepseek-chat";
-  const model = provider === "deepseek" ? { alias: null, provider: "deepseek-official", id, name: "DeepSeek 官方" } : { alias: null, provider, id, name: provider };
-  return { ...base, models: [model], note: `经 AI Gateway 的 ${provider === "deepseek" ? "DeepSeek" : provider} 端点，只能用${provider === "deepseek" ? " DeepSeek 官方" : "这个提供方的模型"}，不跟随这里的设置` };
+  return { ...base, models: [], note: "网页夹夹未配置 DEEPSEEK_API_KEY，回答会失败" };
 }
 
 async function state(sql, env, list) {
@@ -80,13 +74,6 @@ async function state(sql, env, list) {
     groups,
     audit: await readModelAudit(sql),
   };
-}
-
-async function actorOf(request, env, via) {
-  if (via !== "access") return "password";
-  const { accessEmail } = await import("./index.js");
-  const email = await accessEmail(request, env);
-  return email ? `access:${String(email).slice(0, 180)}` : "access";
 }
 
 /** The aliases of `wanted` the group Worker cannot call, with why; undefined when the answer is missing. */
@@ -122,7 +109,7 @@ export async function handleAdminModels(request, env, now = Date.now) {
           if (!refused) return json(503, { error: UNKNOWN, code: "MODEL_AVAILABILITY_UNKNOWN" });
           if (refused.length) return json(400, { error: UNAVAILABLE, code: "MODEL_UNAVAILABLE", unavailable: refused });
         }
-        await writeGroupChoice(sql, group, alias, await actorOf(request, env, gate), now());
+        await writeGroupChoice(sql, group, alias, "password", now());
         console.log({ event: "group_model_saved", alias: alias ?? GROUP_DEFAULT_ALIAS });
       } else {
         const next = validModelSetting(body);
@@ -130,7 +117,7 @@ export async function handleAdminModels(request, env, now = Date.now) {
         const refused = refusedAliases(list, [next.primary, ...next.backup]);
         if (!refused) return json(503, { error: UNKNOWN, code: "MODEL_AVAILABILITY_UNKNOWN" });
         if (refused.length) return json(400, { error: UNAVAILABLE, code: "MODEL_UNAVAILABLE", unavailable: refused });
-        await writeModelSetting(sql, next, await actorOf(request, env, gate), now());
+        await writeModelSetting(sql, next, "password", now());
         console.log({ event: "model_setting_saved", primary: next.primary, backup: next.backup.join(",") });
       }
     }

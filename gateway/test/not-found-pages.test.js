@@ -14,11 +14,11 @@ async function open(path, { headers = HTML, method = "GET", topics, env: useEnv 
   const dispatch = async (input) => {
     const url = new URL(typeof input === "string" || input instanceof URL ? String(input) : input.url);
     // #1383: a known folder's page also reads /api/public/topics?id=<slug>; `calls` counts the folder-list reads #1458 caches.
-    if (url.pathname === "/api/public/topics" && !url.searchParams.has("id")) calls.push(input?.headers?.get?.("cf-connecting-ip"));
+    if (url.pathname === "/api/public/topics" && !url.searchParams.has("id")) calls.push(input?.headers?.get?.("x-real-ip"));
     if (url.pathname === "/api/public/topics") return typeof topics === "function" ? topics() : new Response(JSON.stringify({ items: topics ?? [] }), { status: 200, headers: { "content-type": "application/json" } });
     return new Response(null, { status: 204, headers: { "x-qqbot-spa": "1" } });
   };
-  const res = await worker.fetch(new Request(`https://${HOST}${path}`, { method, headers: ip ? { ...headers, "cf-connecting-ip": ip } : headers }), useEnv, undefined, { dispatch });
+  const res = await worker.fetch(new Request(`https://${HOST}${path}`, { method, headers: ip ? { ...headers, "x-real-ip": ip } : headers }), useEnv, undefined, { dispatch });
   return { res, body: await res.text() };
 }
 

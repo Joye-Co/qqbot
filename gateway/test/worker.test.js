@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import worker, { HEADER_RULES, accessEmail } from "../worker/index.js";
+import worker, { HEADER_RULES } from "../worker/index.js";
 import { sniffContentType } from "../worker/support-blobs.js";
 
 const HOST = "qq.example";
@@ -169,7 +169,7 @@ test("public search is limited once per request before dispatch (#684)", async (
   let n = 0;
   let key = "";
   const limit = { limit: async ({ key: next }) => { n += 1; key = next; return { success: n <= 30 }; } };
-  const headers = { "cf-connecting-ip": "198.51.100.9" };
+  const headers = { "x-real-ip": "198.51.100.9" };
   const limited = env({ SEARCH_LIMIT: limit });
   for (let i = 0; i < 10; i++) {
     const res = await worker.fetch(req(`/api/public/search?q=w${i}`, { headers }), limited, undefined, { dispatch });
@@ -205,59 +205,6 @@ test("staging noindex: every response is marked and robots.txt blocks everything
   assert.match(robots.headers.get("content-security-policy"), /default-src 'none'/, "security headers still apply");
   assert.equal((await worker.fetch(req("/robots.txt", { method: "POST" }), staging)).status, 405);
   for (const value of ["0", "true", ""]) assert.equal((await worker.fetch(req("/"), env({ ROBOTS_NOINDEX: value }))).headers.get("x-robots-tag"), null, value);
-});
-
-test("staging behind Access: the shell asks the UI to send cookies with public requests; production is untouched (#360)", async () => {
-  const shell = "<!doctype html><html><head><title>x</title></head><body></body></html>";
-  const files = { "/index.html": shell, "/assets/app-abcdef12.js": "</head>" };
-  const gated = env({ ACCESS_TEAM_DOMAIN: "team-example.cloudflareaccess.com", ACCESS_AUD: "aud-example-123", ASSETS: assets(files) });
-  const mark = '<meta name="qqbot-public-credentials" content="same-origin">';
-  for (const path of ["/", "/home", "/admin"]) {
-    const res = await worker.fetch(req(path), gated);
-    assert.equal(res.status, 200, path);
-    assert.equal(await res.text(), shell.replace("</head>", `${mark}</head>`), path);
-    assert.match(res.headers.get("content-security-policy"), /default-src 'none'/, path);
-  }
-  assert.equal(await (await worker.fetch(req("/assets/app-abcdef12.js"), gated)).text(), "</head>", "only the shell is marked");
-  for (const over of [{}, { ACCESS_TEAM_DOMAIN: "team-example.cloudflareaccess.com" }, { ACCESS_AUD: "aud-example-123" }]) {
-    assert.equal(await (await worker.fetch(req("/"), env({ ...over, ASSETS: assets(files) }))).text(), shell, JSON.stringify(over));
-  }
-});
-
-// ── staging: Cloudflare Access as the admin login (#345) ──
-const TEAM = "team-example.cloudflareaccess.com", AUD = "aud-example-123";
-const enc = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
-const pair = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
-const other = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
-const jwk = { ...(await crypto.subtle.exportKey("jwk", pair.publicKey)), kid: "k1", alg: "RS256" };
-async function jwt(claims = {}, { kid = "k1", key = pair.privateKey, alg = "RS256" } = {}) {
-  const h = enc({ alg, kid, typ: "JWT" }), p = enc({ aud: [AUD], iss: `https://${TEAM}`, exp: Math.floor(Date.now() / 1000) + 600, email: "admin@example.org", ...claims });
-  const sig = Buffer.from(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(`${h}.${p}`))).toString("base64url");
-  return `${h}.${p}.${sig}`;
-}
-const certs = async (url) => { assert.equal(url, `https://${TEAM}/cdn-cgi/access/certs`); return new Response(JSON.stringify({ keys: [jwk] }), { headers: { "content-type": "application/json" } }); };
-const accessEnv = { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD };
-const withToken = async (token) => req("/api/me", { headers: { "cf-access-jwt-assertion": token } });
-
-test("Access JWT: only a valid token for this app yields the email", async () => {
-  assert.equal(await accessEmail(await withToken(await jwt()), accessEnv, certs), "admin@example.org");
-  const bad = [
-    await jwt({}, { key: other.privateKey }),
-    await jwt({ aud: ["someone-else"] }),
-    await jwt({ iss: "https://evil.cloudflareaccess.com" }),
-    await jwt({ exp: Math.floor(Date.now() / 1000) - 10 }),
-    await jwt({}, { kid: "unknown" }),
-    await jwt({ email: "not-an-email" }),
-    (await jwt()).replace(/\.[^.]+$/, ".AAAA"),
-    "garbage",
-  ];
-  for (const t of bad) assert.equal(await accessEmail(await withToken(t), accessEnv, certs), null, t.slice(0, 40));
-  const alg = await jwt();
-  const [, p, s] = alg.split(".");
-  assert.equal(await accessEmail(await withToken(`${enc({ alg: "none", kid: "k1" })}.${p}.${s}`), accessEnv, certs), null, "alg none");
-  // Production: no variables, so even a valid token does nothing and no key is fetched.
-  assert.equal(await accessEmail(await withToken(await jwt()), {}, async () => { throw new Error("must not fetch"); }), null);
-  assert.equal(await accessEmail(await withToken(await jwt()), { ACCESS_TEAM_DOMAIN: "evil.example.com", ACCESS_AUD: AUD }, certs), null, "team must be a cloudflareaccess.com host");
 });
 
 const pngBytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);

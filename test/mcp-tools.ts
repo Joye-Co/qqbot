@@ -125,7 +125,7 @@ async function call(env: object, name: string, args: object = {}): Promise<ToolR
   const res = await worker.fetch(new Request(`https://${HOST}/mcp`, {
     method: "POST",
     headers: {
-      "content-type": "application/json", accept: "application/json, text/event-stream", "cf-connecting-ip": "203.0.113.20",
+      "content-type": "application/json", accept: "application/json, text/event-stream", "x-real-ip": "203.0.113.20",
       authorization: `Bearer ${keyOf(ME.letter)}`, "mcp-protocol-version": MODERN, "mcp-method": "tools/call", "mcp-name": name,
     },
     body: JSON.stringify({
@@ -309,7 +309,7 @@ async function listTools(env: object) {
   const res = await worker.fetch(new Request(`https://${HOST}/mcp`, {
     method: "POST",
     headers: {
-      "content-type": "application/json", accept: "application/json, text/event-stream", "cf-connecting-ip": "203.0.113.21",
+      "content-type": "application/json", accept: "application/json, text/event-stream", "x-real-ip": "203.0.113.21",
       authorization: `Bearer ${keyOf(ME.letter)}`, "mcp-protocol-version": MODERN, "mcp-method": "tools/list",
     },
     body: JSON.stringify({

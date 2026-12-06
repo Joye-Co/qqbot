@@ -17,10 +17,9 @@ export interface TraceEnv {
   LANGFUSE_BASE_URL?: string;
   LANGFUSE_PUBLIC_KEY?: string;
   LANGFUSE_SECRET_KEY?: string;
-  /** production, staging or dev. Falls back to ENVIRONMENT, then CF_AIG_ENV, then the Worker's own default. */
+  /** production, staging or dev. Falls back to ENVIRONMENT, then the Worker's own default. */
   TRACE_ENVIRONMENT?: string;
   ENVIRONMENT?: string;
-  CF_AIG_ENV?: string;
   /** "off" stops traces and scores (rollback). */
   TRACE_EXPORT?: string;
   /** The deployed commit, when the deploy sets it. */
@@ -74,7 +73,7 @@ export function traceConfig(env: TraceEnv, service: string, fallback: "staging" 
   const accessKey = trimmed(env.ARCHIVE_S3_ACCESS_KEY), archiveSecret = trimmed(env.ARCHIVE_S3_SECRET_KEY);
   return {
     endpoint, token, service,
-    environment: trimmed(env.TRACE_ENVIRONMENT) ?? trimmed(env.ENVIRONMENT) ?? trimmed(env.CF_AIG_ENV) ?? fallback,
+    environment: trimmed(env.TRACE_ENVIRONMENT) ?? trimmed(env.ENVIRONMENT) ?? fallback,
     ...(release ? { release } : {}),
     ...(baseUrl && publicKey && secretKey ? { scores: { baseUrl, authorization: `Basic ${btoa(`${publicKey}:${secretKey}`)}` } } : {}),
     ...(archiveEndpoint && accessKey && archiveSecret && /^https?:\/\//i.test(archiveEndpoint) ? { archive: { endpoint: archiveEndpoint, bucket: "qqbot-archive", accessKey, secretKey: archiveSecret } } : {}),

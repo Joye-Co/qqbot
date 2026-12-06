@@ -10,7 +10,7 @@
  *         --create             `production` 分支还不存在时创建它（只在第一次用）
  *
  * 拒绝的情况：
- * - staging `/api/version` 不可达、HTTP 非 2xx、被 Access 重定向、返回的 `commit` 不是 40 位 SHA；
+ * - staging `/api/version` 不可达、HTTP 非 2xx、被重定向、返回的 `commit` 不是 40 位 SHA；
  * - staging D1 迁移落后（`migrations.missing > 0`）；
  * - staging 运行的提交不是目标提交（未传 `--skip-staging-check` 时）；
  * - 目标提交不在 `origin/main` 上；
@@ -60,12 +60,6 @@ export function resolveStagingVersionUrl(raw: string = DEFAULT_STAGING_VERSION_U
   return parsed.href;
 }
 
-export function accessHeadersFromEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const id = env.CF_ACCESS_CLIENT_ID?.trim();
-  const secret = env.CF_ACCESS_CLIENT_SECRET?.trim();
-  return id && secret ? { 'CF-Access-Client-Id': id, 'CF-Access-Client-Secret': secret } : {};
-}
-
 /** Query staging `/api/version` (#1132, #1579, #1741) and validate commit + D1 migrations. */
 export async function fetchStagingStatus(
   url: string = DEFAULT_STAGING_VERSION_URL,
@@ -75,7 +69,7 @@ export async function fetchStagingStatus(
   const endpoint = resolveStagingVersionUrl(url);
   const requestHeaders: Record<string, string> = {
     accept: 'application/json',
-    ...(headers ?? accessHeadersFromEnv()),
+    ...(headers ?? {}),
   };
   let response: Response;
   try {
@@ -95,7 +89,7 @@ export async function fetchStagingStatus(
   try {
     raw = await response.json();
   } catch {
-    throw new Error(`staging /api/version 返回的不是 JSON（${endpoint}，检查是否被 Cloudflare Access 拦截）`);
+    throw new Error(`staging /api/version 返回的不是 JSON（${endpoint}）`);
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('staging /api/version 响应格式不对');

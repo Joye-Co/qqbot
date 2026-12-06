@@ -6,7 +6,6 @@ import { Agent, type AgentTool, type StreamFn } from "@earendil-works/pi-agent-c
 import type { TSchema } from "typebox";
 import { fallbackFloorMs, firstProgressMsFor, initialPolicy, providerFailure, type Failure, type QueuePolicy } from "../queue-policy.js";
 import { sdkErrorEnvelope } from "../provider-error.js";
-import { BYOK_PLACEHOLDER, ensureKeyInQueryFetch, gatewayBaseUrl, gatewayCost, gatewayPricedByCatalog, gatewayHeaders, gatewayQuota, groupLabel, withoutProviderAuth, type GatewayConfig, type GatewayTask } from "./gateway.js";
 import { ToolEffects, declareToolEffect, type ToolEffect } from "../tool-effects.js";
 import { groupThinkingLevel, planGroupModels, toAgentModel, type CatalogModel, type PlanSkip } from "./catalog.js";
 import type { GroupSessionStore, StoredTurn } from "./session-store.js";
@@ -143,10 +142,7 @@ export interface LoopDeps {
   zone?: string;
   policy?: QueuePolicy;
   signal?: AbortSignal;
-  /** Set only when MODEL_VIA_AI_GATEWAY is on and fully configured. Absent means direct calls. */
-  gateway?: GatewayConfig;
-  gatewayFallback?: "missing_token" | "missing_gateway";
-  /** One line when the switch is on but the gateway cannot be used (no secret values). */
+  /** Structured event logger (no secret values). */
   log?: (event: string, data: Record<string, unknown>) => void;
   /** Called before each backup tier. Defaults to the full budget. */
   remaining?: () => number;
@@ -217,37 +213,6 @@ function fromStored(row: StoredTurn, skipped: PlanSkip[] = []): GroupTurnResult 
   };
 }
 
-interface Route {
-  baseUrl: string;
-  headers?: Record<string, string>;
-  fetch?: typeof fetch;
-  viaGateway: boolean;
-  keyOnRequest?: true;
-}
-
-async function routeFor(model: CatalogModel, deps: Pick<LoopDeps, "gateway">, groupId: string, task: GatewayTask): Promise<Route> {
-  const baseUrl = gatewayBaseUrl(deps.gateway, model.provider);
-  if (!deps.gateway || !baseUrl) return { baseUrl: model.baseUrl, viaGateway: false };
-  const group = await groupLabel(groupId, deps.gateway.salt);
-  const headers = gatewayHeaders(deps.gateway, { group, task }, { ...(gatewayPricedByCatalog(model.provider) ? { cost: gatewayCost(model.provider, model.cost) } : {}), keyInQuery: model.keyOnRequest });
-  // keyOnRequest: the Worker's key goes with the request (no BYOK, #722), moved into the URL by keyInQueryFetch.
-  if (model.keyOnRequest) {
-    ensureKeyInQueryFetch();
-    return { baseUrl, headers, viaGateway: true, keyOnRequest: true };
-  }
-  return { baseUrl, headers, fetch: withoutProviderAuth(), viaGateway: true };
-}
-
-function withRoute(options: Parameters<StreamFn>[2], route: Route): Parameters<StreamFn>[2] {
-  if (!route.headers) return options;
-  return { ...options, headers: { ...options?.headers, ...route.headers }, ...(route.fetch ? { fetch: route.fetch } : {}) };
-}
-
-/** Through the gateway the stored key is used, so no provider secret is needed (#722), except for keyOnRequest models. */
-function apiKeyFor(route: Route, secret: string | undefined): string | undefined {
-  return route.viaGateway && !route.keyOnRequest ? BYOK_PLACEHOLDER : secret;
-}
-
 /**
  * #960: an upstream error that providerFailure does not classify is a refusal only when its text names content
  * moderation (OpenAI-style content_filter, a content policy, DeepSeek's "Content Exists Risk", safety, moderation).
@@ -260,7 +225,7 @@ export function contentRefusal(message: string): boolean {
 }
 
 /**
- * #988: a tier that cannot be called because it has no Worker secret (without the gateway, or a keyOnRequest model). One
+ * #988: a tier that cannot be called because it has no Worker secret. One
  * line naming the secret (never a value) and the tier this chain moves to, so the switch is never silent. The chain
  * only moves along the configured backups; no other provider is tried in its place.
  */
@@ -321,9 +286,8 @@ export async function runAttempt(model: CatalogModel, prompt: string, tools: Hos
     };
     return declareToolEffect(wrapped, tool.effect, "group host tool");
   });
-  const route = await routeFor(model, deps, groupId, "group-turn");
-  const secret = apiKeyFor(route, deps.secrets.get(model.secret));
-  const agentModel = toAgentModel(model, route.baseUrl);
+  const secret = deps.secrets.get(model.secret);
+  const agentModel = toAgentModel(model);
   const systemPrompt = withModelIdentity(system, model);
   const definitions = offered.map(tool => ({ name: tool.name, description: tool.description, parameters: tool.parameters }));
   const done = (outcome: Omit<AttemptOutcome, "traced">): AttemptOutcome => ({
@@ -333,7 +297,7 @@ export async function runAttempt(model: CatalogModel, prompt: string, tools: Hos
   if (!secret) return done({ text: "", failure: "authentication", refusal: false, tools: called, sendStarted, called: false, unavailable: true, trace: { provider: model.provider, id: model.id, called: false, failure: "authentication", error: `missing secret ${model.secret}`, messages: [] } });
   const stream: StreamFn = (requestModel, context, options) => {
     const effort = groupThinkingLevel(requestModel);
-    return deps.streamFn(requestModel, context, withRoute(effort ? { ...options, reasoning: effort } : options, route));
+    return deps.streamFn(requestModel, context, effort ? { ...options, reasoning: effort } : options);
   };
   const agent = new Agent({
     streamFn: clock.stream(stream),
@@ -390,7 +354,7 @@ export async function runAttempt(model: CatalogModel, prompt: string, tools: Hos
   const deadlinePartial = deps.signal?.aborted && abortedByDeadline(deps.signal) && toolBudget.findings.length ? "deadline_partial" as const : undefined;
   if (progressFailure) return done({ text: "", failure: "no_progress", ...base, trace: trace("no_progress") });
   if (deps.signal?.aborted) return done({ text: "", failure: "service", ...base, ...(deadlinePartial ? { finalize: deadlinePartial } : {}), trace: trace("service") });
-  const safe = gatewayQuota(sdkErrorEnvelope(last ?? {}), route.viaGateway, String(last?.errorMessage ?? ""));
+  const safe = sdkErrorEnvelope(last ?? {});
   if (safe) {
     const classified = providerFailure(safe);
     const refused = !classified && contentRefusal(error ?? "");
@@ -464,7 +428,6 @@ export async function executeClaimedTurn(input: GroupTurnInput, deps: LoopDeps):
   const summary = documentContext === undefined && deps.summaryFor ? await deps.summaryFor(input, clock).catch(() => { deps.log?.("group_summary_unavailable", {}); return undefined; }) : undefined;
   const profile = documentContext === undefined && input.userId && deps.profileFor ? await deps.profileFor(input).catch(() => { deps.log?.("group_profile_unavailable", {}); return undefined; }) : undefined;
   const prompt = turnPrompt({ chat: recent?.chat, summary, memory: memory.text, answers: recent?.answers, references: references?.prompt, unread, time: currentTimeNote(clock), images: images ? imageStatusNote(images) : undefined, ...(profile ? { profile: profile.text } : {}), label, question: input.question });
-  if (deps.gatewayFallback) deps.log?.("ai_gateway_direct", { reason: deps.gatewayFallback });
   const policy = deps.policy ?? initialPolicy;
   const floor = fallbackFloorMs(policy);
   const effects = deps.effects ?? new ToolEffects();
@@ -619,7 +582,6 @@ export async function runGroupRaw(input: RawInput, deps: RawDeps): Promise<RawRe
 async function rawChain(input: RawInput, deps: RawDeps, traced: TracedAttempt[]): Promise<RawResult> {
   const prompt = input.user;
   const plan = planGroupModels({ selected: input.selected, backup: input.backup, text: input.system + prompt, images: 0 });
-  if (deps.gatewayFallback) deps.log?.("ai_gateway_direct", { reason: deps.gatewayFallback });
   const policy = deps.policy ?? initialPolicy;
   const floor = fallbackFloorMs(policy);
   const attempts: AttemptRecord[] = [];
@@ -631,8 +593,7 @@ async function rawChain(input: RawInput, deps: RawDeps, traced: TracedAttempt[])
     const remaining = deps.remaining?.() ?? policy.totalMs;
     if (index > 0 && remaining < floor) break;
     if (remaining <= 0) break;
-    const route = await routeFor(model, deps, input.groupId ?? "", "group-raw");
-    const secret = apiKeyFor(route, deps.secrets.get(model.secret));
+    const secret = deps.secrets.get(model.secret);
     attempts.push({ provider: model.provider, id: model.id, called: !!secret });
     provider = model.provider;
     modelId = model.id;
@@ -643,11 +604,11 @@ async function rawChain(input: RawInput, deps: RawDeps, traced: TracedAttempt[])
     }
     const effort = rawReasoningFor(model, input.reasoning);
     const clock = new AttemptClock(deps.now);
-    const stream: StreamFn = (requestModel, context, options) => deps.streamFn(requestModel, context, withRoute(effort ? { ...options, reasoning: effort } : options, route));
+    const stream: StreamFn = (requestModel, context, options) => deps.streamFn(requestModel, context, effort ? { ...options, reasoning: effort } : options);
     const agent = new Agent({
       streamFn: clock.stream(stream),
       getApiKey: () => secret,
-      initialState: { systemPrompt: input.system, model: toAgentModel(model, route.baseUrl), tools: [] },
+      initialState: { systemPrompt: input.system, model: toAgentModel(model), tools: [] },
     });
     const unsubscribe = agent.subscribe(clock.event);
     try {
@@ -665,7 +626,7 @@ async function rawChain(input: RawInput, deps: RawDeps, traced: TracedAttempt[])
       ...(error !== undefined ? { error, ...(http ? { http } : {}) } : {}), ...(last?.stopReason ? { stopReason: last.stopReason } : {}),
       messages: [...messages], params: { ...(effort ? { reasoning: effort } : {}), max_tokens: model.maxTokens }, timing: clock.timing,
     });
-    const safe = gatewayQuota(sdkErrorEnvelope(last ?? {}), route.viaGateway, String(last?.errorMessage ?? ""));
+    const safe = sdkErrorEnvelope(last ?? {});
     if (safe) {
       const failure = providerFailure(safe);
       if (!failure && contentRefusal(String(last?.errorMessage ?? ""))) {

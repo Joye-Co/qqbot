@@ -15,7 +15,7 @@ import { cosine, clusterVectors, workersAiEmbedder, type Embedder } from "../src
 import { COVER_THRESHOLD, coverThreshold, findCoverage } from "../src/knowledge-gap/coverage.js";
 import { computeRecurrence, sameByText, sameByVector } from "../src/knowledge-gap/recurrence.js";
 import { collectGroupSignals, handleKnowledgeGap, readBoard, runKnowledgeGap, weekBounds, type KnowledgeGapEnv } from "../src/group-agent/knowledge-gap-job.js";
-import { groupLabel } from "../src/group-agent/gateway.js";
+import { groupLabel } from "../src/group-agent/group-label.js";
 
 const GROUP = 987654321;
 const SALT = "synthetic-salt-0123456789";

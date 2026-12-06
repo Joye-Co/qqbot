@@ -13,12 +13,7 @@ import { DEEPSEEK_OFFICIAL_PROVIDER, DEEPSEEK_V41_MODEL } from '../deepseek-offi
 
 /**
  * One web turn on pi-agent-core (#326, #376). The host passes the question, the public-search tool
- * and the model. There is no Durable Object, no Agents SDK and no Workflow. A missing gateway
- * token does not call out.
- *
- * #376's model catalog is not extracted yet. This call site is the web host's stand-in: an
- * OpenAI-compatible AI Gateway model, and only `public_knowledge_search`. When that catalog
- * exists, use it here instead of building the model by hand.
+ * and the model. A missing provider key does not call out.
  */
 /**
  * #1196: the fixed four-part answer for a pasted JD or resume snippet. The headings are literal so an
@@ -116,38 +111,6 @@ export function webAccess(key: string, fetchImpl: typeof fetch = fetch): WebAcce
       } catch { return WEB_FAILED('抓取'); }
     },
   };
-}
-
-export function gatewayModel(baseUrl: string, id: string): Model<'openai-completions'> {
-  return {
-    id, name: id, api: 'openai-completions', provider: 'openai', baseUrl, input: ['text'], reasoning: false,
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 128_000, maxTokens: 4096,
-  };
-}
-
-/**
- * Authenticated AI Gateway with stored provider keys (BYOK, #722). The gateway token goes in
- * `cf-aig-authorization`; no `Authorization` header is sent, so the gateway substitutes the key
- * stored in its dashboard. A provider key on the request would bypass BYOK. No gateway retries,
- * no payload logs. The token never goes into the URL.
- */
-export function gatewayFetch(token: string, fetchImpl: typeof fetch = fetch): typeof fetch {
-  return (input, init) => {
-    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-    headers.delete('authorization');
-    headers.set('cf-aig-authorization', `Bearer ${token}`);
-    headers.set('cf-aig-max-attempts', '1');
-    headers.set('cf-aig-collect-log-payload', 'false');
-    return fetchImpl(input, { ...init, headers });
-  };
-}
-
-/** The SDK insists on an apiKey; this placeholder only fills its Authorization header, which gatewayFetch drops. */
-const BYOK_PLACEHOLDER = 'byok';
-
-export function gatewayStream(token: string, fetchImpl: typeof fetch = fetch): StreamFn {
-  const gated = gatewayFetch(token, fetchImpl);
-  return (model, context, options) => streamSimple(model as Model<'openai-completions'>, context, { ...options, apiKey: BYOK_PLACEHOLDER, fetch: gated });
 }
 
 function assistantText(message: unknown): string {
@@ -316,32 +279,17 @@ export function directStream(apiKey: string, fetchImpl?: typeof fetch): StreamFn
   });
 }
 
-/** Empty text when neither AI Gateway nor direct DEEPSEEK_API_KEY is configured: the caller turns that into a failed answer and does not fetch. */
+/** Empty text when DEEPSEEK_API_KEY is not configured: the caller turns that into a failed answer and does not fetch. */
 export function configuredAsk(
-  env: { AI_GATEWAY_BASE?: string; AI_GATEWAY_TOKEN?: string; AI_GATEWAY_MODEL?: string; DEEPSEEK_API_KEY?: string; WEB_AGENT_MODEL?: string; TINYFISH_API_KEY?: string; GITHUB_TOKEN?: string },
+  env: { DEEPSEEK_API_KEY?: string; WEB_AGENT_MODEL?: string; TINYFISH_API_KEY?: string; GITHUB_TOKEN?: string },
   fetchImpl?: typeof fetch,
   store?: RepoSnapshotStore,
 ) {
   const repo = createRepoReader({ fetch: fetchImpl, token: env.GITHUB_TOKEN, ...(store ? { store } : {}) });
   const tinyfish = (env.TINYFISH_API_KEY ?? '').trim();
-  const base = (env.AI_GATEWAY_BASE ?? '').trim();
-  const token = env.AI_GATEWAY_TOKEN ?? '';
-  const id = env.AI_GATEWAY_MODEL || 'deepseek-chat';
-  let url: URL | undefined;
-  try { url = new URL(base); } catch { url = undefined; }
-  const gatewayReady = !!url && url.protocol === 'https:' && !url.username && !url.password && token.length >= 16;
   const directKey = (env.DEEPSEEK_API_KEY ?? '').trim();
-  const directReady = !base && directKey.length > 0;
   return async (input: AskInput): Promise<AskResult> => {
-    if (gatewayReady && url) {
-      return runAgentTurn({
-        streamFn: gatewayStream(token, fetchImpl),
-        model: gatewayModel(url.origin + url.pathname.replace(/\/$/, ''), id),
-        question: input.question, context: input.context, signal: input.signal, search: input.search, recent: input.recent, hooks: input.hooks, repo, ...(input.toolBudget ? { toolBudget: input.toolBudget } : {}), ...(input.cards ? { cards: input.cards } : {}),
-        ...(tinyfish ? { web: webAccess(tinyfish, fetchImpl) } : {}),
-      });
-    }
-    if (directReady) {
+    if (directKey) {
       return runAgentTurn({
         streamFn: directStream(directKey, fetchImpl),
         model: directDeepSeekModel((env.WEB_AGENT_MODEL ?? '').trim() || DEEPSEEK_V41_MODEL),

@@ -42,7 +42,7 @@ test('account days: one row per account per Melbourne day, however many signed-i
   const { ctx, settle } = context();
   let now = T0;
   const me = async (token?: string) => {
-    const headers: Record<string, string> = { 'cf-connecting-ip': '198.51.100.7' };
+    const headers: Record<string, string> = { 'x-real-ip': '198.51.100.7' };
     if (token) headers.cookie = `qb_user=${token}`;
     const res = await handleAuth(new Request(`https://${HOST}/api/auth/me`, { headers }), env, { now: () => now, waitUntil: ctx.waitUntil });
     await settle();

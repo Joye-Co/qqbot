@@ -10,10 +10,9 @@
 //   AUTH_LIMIT        optional rate limiter for POSTs per client IP (wrangler.jsonc)
 //   ACCOUNT_SECRET    secret, at least 32 characters: the origin's accountSecret. Codes, counters and binding
 //                     codes are keyed hashes, so it must be the same value or existing codes stop matching.
-//   MAIL_PROVIDER     resend (default) | cloudflare | postmark
+//   MAIL_PROVIDER     resend (default) | postmark
 //   MAIL_FROM         sender, e.g. 夹夹 <login@mail.example.org>
 //   MAIL_TOKEN        secret: the provider's API token
-//   MAIL_ACCOUNT_ID   cloudflare provider only
 //   PUBLIC_SITE_URL   https://<site>/ for the login link in the mail; without it the mail carries the code only
 //   ENVIRONMENT       "staging" marks the mail as a test (wrangler.jsonc, env.staging)
 //   ADMIN_EMAILS      optional comma-separated emails. Unset or blank: isAdmin is false (#454, until #452)
@@ -28,7 +27,7 @@ import { buildLoginCodeMessage, buildLoginLink } from "../../src/accounts/login-
 import { sendMail, validateProvider } from "../../src/accounts/mailer.js";
 import { d1Sql } from "../../src/db/sql.js";
 import { markActiveDay } from "../../src/accounts/usage-stats.js";
-import { siteUrl } from "./http.js";
+import { clientIp, siteUrl } from "./http.js";
 import { revokeKeysOnUnbind } from "./mcp-keys.js";
 import { revokeGrantsOnUnbind } from "./mcp-oauth.js";
 
@@ -40,7 +39,7 @@ export { siteUrl };
 /** The provider from MAIL_*, or undefined when it is not configured. The subscription mail (#1035) uses the same one. */
 export function mailProvider(env) {
   const provider = env.MAIL_PROVIDER || "resend";
-  try { return { provider, config: validateProvider(provider, { from: env.MAIL_FROM, token: env.MAIL_TOKEN, ...(env.MAIL_ACCOUNT_ID ? { accountId: env.MAIL_ACCOUNT_ID } : {}) }) }; }
+  try { return { provider, config: validateProvider(provider, { from: env.MAIL_FROM, token: env.MAIL_TOKEN }) }; }
   catch { return undefined; }
 }
 
@@ -144,7 +143,7 @@ export async function handleAuth(request, env, deps = {}) {
   if (!allowed.includes(host)) return new Response("not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
   const secret = env.ACCOUNT_SECRET || "";
   if (!env.DB || secret.length < 32) return reply(503, { error: "邮箱登录暂不可用" });
-  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const ip = clientIp(request);
   // A cheap per-IP brake before any database work; the daily counters in D1 stay the real limit.
   if (request.method === "POST" && env.AUTH_LIMIT) {
     const { success } = await env.AUTH_LIMIT.limit({ key: ip });

@@ -46,7 +46,7 @@ export function publicReader({ origin, env, clientIp, signal, dispatch, account 
     const target = new URL(pathWithQuery, origin);
     const own = !!account && ACCOUNT_PATHS.has(target.pathname);
     if (target.origin !== origin || !(PATHS.has(target.pathname) || own) || target.hash) throw new PublicReadError("path not allowed");
-    const headers = { accept: "application/json", "cf-connecting-ip": clientIp || "unknown" };
+    const headers = { accept: "application/json", "x-real-ip": clientIp || "unknown" };
     if (target.pathname === "/api/public/search" || target.searchParams.has("q")) {
       // 用网站自己的限流函数和同一个键：构造一个只用于计数的搜索请求。
       const limited = await limitPublicSearch(new Request(new URL("/api/public/search", origin), { headers }), env);

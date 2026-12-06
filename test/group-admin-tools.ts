@@ -207,7 +207,7 @@ test("#980 group object: an admin is offered token_stats and it reads this group
   for (const file of ["0007_conversation_state.sql", "0028_group_prompt_state.sql", "0031_group_settings.sql", "0036_group_agent_usage.sql"]) raw.exec(fs.readFileSync(`gateway/migrations/${file}`, "utf8"));
   raw.exec("CREATE TABLE IF NOT EXISTS kv_state (namespace TEXT NOT NULL CHECK(length(namespace) BETWEEN 1 AND 64), key TEXT NOT NULL CHECK(length(key) BETWEEN 1 AND 128), value TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (namespace, key)) STRICT;");
   const sql = nodeSql(raw);
-  const { groupLabel } = await import("../src/group-agent/gateway.js");
+  const { groupLabel } = await import("../src/group-agent/group-label.js");
   const salt = "synthetic-salt-0123456789";
   await addUsage(sql, "2026-10-20", await groupLabel(String(GROUP), salt), "deepseek", "deepseek-chat", [1, 1, 1, 0]);
   await addUsage(sql, "2026-10-20", ELSEWHERE, "deepseek", "deepseek-chat", [5, 0, 0, 0]);

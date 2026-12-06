@@ -33,7 +33,7 @@ function setup(over: Record<string, unknown> = {}) {
   };
   const fetchMail = async (_url: string, init: RequestInit) => { mails.push(JSON.parse(String(init.body))); return new Response('{"id":"x"}', { status: 200 }); };
   const call = async (method: string, pathname: string, opts: { body?: unknown; cookie?: string; origin?: string; host?: string } = {}) => {
-    const headers: Record<string, string> = { 'cf-connecting-ip': '198.51.100.7' };
+    const headers: Record<string, string> = { 'x-real-ip': '198.51.100.7' };
     if (opts.body !== undefined) headers['content-type'] = 'application/json';
     if (opts.cookie) headers.cookie = `qb_user=${opts.cookie}`;
     headers.origin = opts.origin ?? `https://${opts.host ?? HOST}`;
@@ -162,4 +162,12 @@ test('edge accounts: /api/auth/me reflects migrated Worker groups and feature fl
     { profile: true, mcpKeys: true, mcpClients: true },
   );
   assert.deepEqual((await meFor({ MEMBER_PROFILES: 'on' })).features, { profile: true, mcpKeys: true, mcpClients: false });
+});
+
+test('mailer validates supported providers and rejects unknown ones', async () => {
+  const { PROVIDERS, validateProvider } = await import('../src/accounts/mailer.js');
+  assert.deepEqual(PROVIDERS, ['resend', 'postmark']);
+  assert.deepEqual(validateProvider('resend', { from: 'noreply@example.org', token: 're_test' }), { from: 'noreply@example.org', token: 're_test' });
+  assert.deepEqual(validateProvider('postmark', { from: 'noreply@example.org', token: 'pm_test' }), { from: 'noreply@example.org', token: 'pm_test' });
+  assert.throws(() => validateProvider('unknown-provider', { from: 'noreply@example.org', token: 'test_token' }), /unknown provider/);
 });

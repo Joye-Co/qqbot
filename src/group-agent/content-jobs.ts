@@ -4,7 +4,7 @@
  * (src/entries/cloud-distill.ts). #334 第 5 项 adds topic classification (src/topics/cloud-classify.ts) and picks
  * (src/entries/cloud-picks.ts, global like the bot's). Off unless CLOUD_CONTENT names the job. The groups are CLOUD_GROUPS (the same list
  * as the connector's) that are also in DASHBOARD_GROUPS. Model calls go the way of the review job (reviewModel:
- * runGroupRaw, the backup chain, AI Gateway when MODEL_VIA_AI_GATEWAY is on).
+ * runGroupRaw and the backup chain).
  */
 import { d1Sql } from "../db/sql.js";
 import { runCloudKnowledge, type CloudKnowledgeResult } from "../dashboard/cloud-knowledge.js";

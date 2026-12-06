@@ -121,7 +121,7 @@ test("dreamGenerator: Gemini 4 Hydrogen on Google AI Studio at xhigh thinking wi
     fauxAssistantMessage([], { stopReason: "error", errorMessage: "503 upstream unavailable" }),
     fauxAssistantMessage(fauxText("ok")),
   ]);
-  const env = { MODEL_VIA_AI_GATEWAY: "true", CF_AIG_TOKEN: "tok", CF_AIG_ACCOUNT_ID: "acct", CF_AIG_GATEWAY_ID: "gw", GEMINI_API_KEY: "synthetic-gemini-key" };
+  const env = { GEMINI_API_KEY: "synthetic-gemini-key", DEEPSEEK_API_KEY: "synthetic-deepseek-key" };
   const generate = dreamGenerator(env, () => {}, (model, context, options) => {
     seen.push({ model: `${model.provider}/${model.id}`, reasoning: options?.reasoning, apiKey: options?.apiKey, baseUrl: model.baseUrl });
     return faux.streamSimple(model, context, options);
@@ -129,8 +129,8 @@ test("dreamGenerator: Gemini 4 Hydrogen on Google AI Studio at xhigh thinking wi
   const res = await generate({ system: "S", user: "U" });
   assert.deepEqual(res, { text: "ok", model: `${DEEPSEEK_OFFICIAL_PROVIDER}/${DEEPSEEK_V41_MODEL}` });
   assert.deepEqual(seen, [
-    { model: `${GOOGLE_AI_STUDIO_PROVIDER}/${GEMINI4_HYDROGEN_MODEL}`, reasoning: "xhigh", apiKey: "synthetic-gemini-key", baseUrl: "https://gateway.ai.cloudflare.com/v1/acct/gw/google-ai-studio/v1beta" },
-    { model: `${DEEPSEEK_OFFICIAL_PROVIDER}/${DEEPSEEK_V41_MODEL}`, reasoning: undefined, apiKey: "byok", baseUrl: "https://gateway.ai.cloudflare.com/v1/acct/gw/deepseek" },
+    { model: `${GOOGLE_AI_STUDIO_PROVIDER}/${GEMINI4_HYDROGEN_MODEL}`, reasoning: "xhigh", apiKey: "synthetic-gemini-key", baseUrl: "https://generativelanguage.googleapis.com/v1beta" },
+    { model: `${DEEPSEEK_OFFICIAL_PROVIDER}/${DEEPSEEK_V41_MODEL}`, reasoning: undefined, apiKey: "synthetic-deepseek-key", baseUrl: "https://api.deepseek.com" },
   ]);
 });
 

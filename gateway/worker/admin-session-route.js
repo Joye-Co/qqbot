@@ -5,7 +5,7 @@ import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { loginRetryAfterSec, recordLoginFailure, recordLoginSuccess } from "../../src/dashboard/login-limit.js";
 import { getKvJson, kvUpsertSql } from "../../src/db/kv-state.js";
 import { clientIp, cookie, csrfOk, json, readJson, runBatch, sqlOf } from "./d1-batch.js";
-import { ADMIN_COOKIE, SESSION_MAX_AGE, accessVia, passwordVia, sessionExpiry, tokenHash } from "./admin-auth.js";
+import { ADMIN_COOKIE, SESSION_MAX_AGE, passwordVia, sessionExpiry, tokenHash } from "./admin-auth.js";
 
 /** Same stored format as src/dashboard/auth.ts verifyPassword. Not imported: that module reads the filesystem. */
 export function verifyPassword(password, stored) {
@@ -101,7 +101,7 @@ async function logout(request, env) {
 
 async function me(request, env) {
   if (request.method !== "GET" && request.method !== "HEAD") return json(405, { error: "method not allowed" });
-  const via = (await passwordVia(request, env)) || (await accessVia(request, env));
+  const via = await passwordVia(request, env);
   if (request.method === "HEAD") return new Response(null, { status: via ? 200 : 401, headers: { "cache-control": "no-store" } });
   return json(via ? 200 : 401, via ? { authed: true, via } : { authed: false });
 }
@@ -109,7 +109,7 @@ async function me(request, env) {
 async function changePassword(request, env) {
   if (request.method !== "POST") return json(405, { ok: false, error: "method not allowed" });
   if (!csrfOk(request)) return json(403, { ok: false, error: "请求来源不合法" });
-  const via = (await passwordVia(request, env)) || (await accessVia(request, env));
+  const via = await passwordVia(request, env);
   if (!via) return json(401, { ok: false, error: "未登录" });
   const ip = clientIp(request);
   const wait = loginRetryAfterSec(ip);

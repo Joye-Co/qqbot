@@ -54,7 +54,7 @@ function envOf(raw: DatabaseSync, over: Record<string, string> = {}) {
 }
 
 async function call(env: object, method: string, pathname: string, body?: unknown) {
-  const init: RequestInit = { method, headers: { 'cf-connecting-ip': '203.0.113.9', origin: `https://${HOST}`, cookie: COOKIE } };
+  const init: RequestInit = { method, headers: { 'x-real-ip': '203.0.113.9', origin: `https://${HOST}`, cookie: COOKIE } };
   if (body !== undefined) init.body = JSON.stringify(body);
   const res = await worker.fetch(new Request(`https://${HOST}${pathname}`, init), env);
   return { status: res.status, body: await res.json() as any };
@@ -310,7 +310,7 @@ test('admin pending titles use unpublished candidates and name a missing row (#1
   assert.equal(shown.includes(OVERRIDE), false);
 
   const anon = await worker.fetch(new Request(`https://${HOST}/api/topics/items?status=pending&pageSize=50`, {
-    headers: { 'cf-connecting-ip': '203.0.113.9', origin: `https://${HOST}` },
+    headers: { 'x-real-ip': '203.0.113.9', origin: `https://${HOST}` },
   }), env);
   assert.equal(anon.status, 401);
   assert.equal((await anon.text()).includes(QA_TITLE), false);

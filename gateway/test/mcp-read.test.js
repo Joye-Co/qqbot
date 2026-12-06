@@ -22,8 +22,8 @@ test("the internal request is a bare visitor GET: no cookie, authorization or vi
   const [, req] = seen[0];
   assert.equal(req.method, "GET");
   assert.equal(req.url, `${ORIGIN}/api/public/search?q=%E7%BC%93%E5%AD%98`);
-  assert.deepEqual([...req.headers.keys()].sort(), ["accept", "cf-connecting-ip"]);
-  assert.equal(req.headers.get("cf-connecting-ip"), "203.0.113.9");
+  assert.deepEqual([...req.headers.keys()].sort(), ["accept", "x-real-ip"]);
+  assert.equal(req.headers.get("x-real-ip"), "203.0.113.9");
 });
 
 test("the site's route answers directly via dispatch, and missing/disabled routes answer 404", async () => {

@@ -1,14 +1,12 @@
 // Cloudflare Worker 网关（#207, #1742）：托管 public/ 下经过白名单校验的静态产物，并用 D1/R2 回答全部站点页面与 API。
 // 环境变量（Worker 设置；wrangler.jsonc 用 keep_vars 保留控制台里的值）：
 //   ALLOWED_HOSTS       必需。逗号分隔；只有这些 Host 能访问 API。没有默认值，未配置时 API 一律拒绝
-//   ACCESS_TEAM_DOMAIN、ACCESS_AUD  可选，只给 staging。验证 Cloudflare Access 的 JWT，通过后把邮箱交给后台鉴权（#345）；
-//                       页面外壳同时标记“公开请求也带 cookie”，否则 Access 会拦下公开接口（#360）
 //   ROBOTS_NOINDEX      可选。"1" 时所有响应加 X-Robots-Tag: noindex, nofollow，robots.txt 全部禁止（staging，#282）
 //   SUPPORT_BUCKET      R2 绑定。客服附件的上传、签名校验和读出都在这里（#537）。
 //   SEARCH_LIMIT        可选，限流绑定（wrangler.jsonc）。GET /api/public/search 按客户端 IP 每分钟 30 次。
 //   SESSION_BUCKET      R2 绑定。「我的问答」与会话日志所在 bucket。
 //   GROUP_FILE_BUCKET   R2 绑定（生产 qqbot-group-files，staging qqbot-group-files-staging）。
-//   AI_GATEWAY_BASE、AI_GATEWAY_TOKEN、AI_GATEWAY_MODEL  可选。边缘问夹夹调用模型时用。令牌是 secret，不写进 wrangler.jsonc
+//   DEEPSEEK_API_KEY、WEB_AGENT_MODEL  可选。边缘问夹夹直连 DeepSeek 官方时用。密钥不写进仓库
 //   AGENT_LOG_BUCKET    R2 绑定。边缘问夹夹每一轮的完整记录写到这里（#541）。没有绑定就不记
 //   RELEASE_ANNOUNCE_KEY 可选，secret。生产 bot 把云上群的更新提醒交给群 Worker 的内部接口（#869），经 GROUP_JOBS 转发；不设时这个接口不存在
 //   EDGE_ROUTES         可选。逗号分隔的 canary/feature 路由组。见 worker/route-table.js
@@ -23,6 +21,7 @@
 //                       MCP_ENABLED 同一个开关也打开 OAuth 接入（#1297）：/.well-known/oauth-*、/oauth/*、/api/account/mcp-clients。见 worker/mcp-oauth.js
 //                       以及 skill 发现（#1619）：/.well-known/agent-skills/。关着时这些都是 404。见 worker/agent-skills.js
 import { limitPublicSearch } from "./search-limit.js";
+import { clientIp } from "./http.js";
 import { dispatchEdgeRoute } from "./edge-routes.js";
 import { routeMode } from "./route-table.js";
 import { isSpaDocument } from "../lib/spa-routes.js";
@@ -116,41 +115,6 @@ function httpsOrigin(raw) {
   return u.origin;
 }
 
-// ── staging: Cloudflare Access as the admin login (#345) ──
-// Only when ACCESS_TEAM_DOMAIN and ACCESS_AUD are set (the staging Worker). The Access JWT is
-// verified here (RS256 against the team's published keys, aud, iss, exp) for admin-auth.js.
-const b64url = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
-const json = (bytes) => JSON.parse(new TextDecoder().decode(bytes));
-let accessKeys = { team: "", at: 0, keys: [] };
-async function accessKey(team, kid, certsFetch) {
-  const fresh = accessKeys.team === team && Date.now() - accessKeys.at < 3600_000;
-  let key = fresh ? accessKeys.keys.find((k) => k.kid === kid) : undefined;
-  if (!key) {
-    const res = await certsFetch(`https://${team}/cdn-cgi/access/certs`);
-    if (!res.ok) return undefined;
-    accessKeys = { team, at: Date.now(), keys: (await res.json()).keys ?? [] };
-    key = accessKeys.keys.find((k) => k.kid === kid);
-  }
-  return key;
-}
-export async function accessEmail(request, env, certsFetch = fetch) {
-  const team = String(env.ACCESS_TEAM_DOMAIN || "").toLowerCase(), aud = String(env.ACCESS_AUD || "");
-  const token = request.headers.get("cf-access-jwt-assertion");
-  if (!team || !aud || !token || !/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(team)) return null;
-  try {
-    const [h, p, s] = token.split(".");
-    const header = json(b64url(h)), payload = json(b64url(p));
-    if (header.alg !== "RS256" || !header.kid) return null;
-    const jwk = await accessKey(team, header.kid, certsFetch);
-    if (!jwk) return null;
-    const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
-    if (!(await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64url(s), new TextEncoder().encode(`${h}.${p}`)))) return null;
-    const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-    if (!audiences.includes(aud) || payload.iss !== `https://${team}` || !(payload.exp * 1000 > Date.now())) return null;
-    return typeof payload.email === "string" && /^[^\s@]+@[^\s@]+$/.test(payload.email) ? payload.email : null;
-  } catch { return null; }
-}
-
 // Legacy Q&A addresses (`/qa/<24位消息 id>`, `/?view=qa&id=` and the like) redirect to their canonical path from D1.
 const SAFE_QA_LOCATION = QA_CANONICAL_PATH;
 
@@ -189,7 +153,7 @@ async function qaMissing(request, env, id, dispatch = dispatchEdgeRoute) {
   const controller = new AbortController();
   const internal = new Request(new URL(`/api/public/conversations?id=${id}`, url.origin), {
     method: "GET", signal: controller.signal,
-    headers: { accept: "application/json", "cf-connecting-ip": request.headers.get("cf-connecting-ip") || "unknown" },
+    headers: { accept: "application/json", "x-real-ip": clientIp(request) },
   });
   let timer;
   try {
@@ -308,9 +272,6 @@ async function topicLookup(url, env, dispatch = dispatchEdgeRoute) {
   return m[2] && Array.isArray(topic.steps) && !topic.steps.some((step) => step?.slug === m[2]) ? "missing" : "ok";
 }
 
-const accessGated = (env) => Boolean(env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD);
-const PUBLIC_CREDENTIALS_MARK = '<meta name="qqbot-public-credentials" content="same-origin">';
-
 function siteOrigin(request, env) {
   if (env.PUBLIC_SITE_URL) {
     try { return httpsOrigin(env.PUBLIC_SITE_URL); }
@@ -323,7 +284,6 @@ function siteOrigin(request, env) {
 async function decorateShell(res, env, canonical) {
   const bits = [];
   if (typeof canonical === "string" && SAFE_QA_LOCATION.test(canonical)) bits.push(`<link rel="canonical" href="${canonical}" />`);
-  if (accessGated(env)) bits.push(PUBLIC_CREDENTIALS_MARK);
   const mark = umamiMark(env);
   if (mark) bits.push(mark);
   if (!bits.length) return res;
@@ -352,7 +312,7 @@ const SITEMAP_CLIENT = "sitemap";
 /** A public API read made by the Worker itself, the way a visitor without cookies would make it. */
 function publicRead(url, env, client, extraHeaders, dispatch = dispatchEdgeRoute) {
   return async (path) => {
-    const headers = { accept: "application/json", "cf-connecting-ip": client, ...extraHeaders };
+    const headers = { accept: "application/json", "x-real-ip": client, ...extraHeaders };
     const internal = new Request(new URL(path, url.origin), { method: "GET", headers });
     return (await dispatch(internal, env)) ?? Response.json({ error: "not found" }, { status: 404 });
   };
@@ -495,7 +455,7 @@ export default {
     // output for every User-Agent; POST and an SSE GET are the endpoint (wantsMcpPage).
     else if (mcpPage && mdHit?.path === "/mcp" && prefersMarkdown(request.headers.get("accept"))) {
       res = await serveMarkdownPage(request, mdHit, {
-        load: publicRead(url, env, request.headers.get("cf-connecting-ip") || "unknown", undefined, dispatch),
+        load: publicRead(url, env, clientIp(request), undefined, dispatch),
         origin: siteOrigin(request, env),
         mcp: true,
       });
@@ -504,7 +464,7 @@ export default {
     else if (pathname === "/mcp") {
       const [{ handleMcp }, { publicReader }] = await Promise.all([import("./mcp.js"), import("./public-read.js")]);
       const readerFor = (account) => publicReader({
-        origin: url.origin, env, clientIp: request.headers.get("cf-connecting-ip"), signal: request.signal,
+        origin: url.origin, env, clientIp: request.headers.get("x-real-ip"), signal: request.signal,
         dispatch: (req, bindings) => dispatch(req, bindings, ctx),
         account,
       });
@@ -528,7 +488,7 @@ export default {
     // #1369: the Markdown version of a public page, `.md` after the canonical path or `Accept: text/markdown`.
     else if (mdHit) {
       res = await serveMarkdownPage(request, mdHit, {
-        load: publicRead(url, env, request.headers.get("cf-connecting-ip") || "unknown", undefined, dispatch),
+        load: publicRead(url, env, clientIp(request), undefined, dispatch),
         origin: siteOrigin(request, env),
         mcp: mcpOn,
       });
@@ -537,12 +497,12 @@ export default {
     else if (pathname === "/llms.txt") res = await serveLlmsTxt(request, env, url, dispatch);
     // #906: the old 精华 addresses. /k/<id> goes to the answer it was migrated into, /knowledge to the 推荐 list.
     else if (["GET", "HEAD"].includes(request.method) && isLegacyKnowledgePath(pathname)) {
-      res = await redirectLegacyKnowledge(request, publicRead(url, env, request.headers.get("cf-connecting-ip") || "unknown", undefined, dispatch));
+      res = await redirectLegacyKnowledge(request, publicRead(url, env, clientIp(request), undefined, dispatch));
     }
     // #1672: /reports/<publicId> carries the report text. /?view=reports&id= and /index.html?view=reports&id= redirect there.
     else if (["GET", "HEAD"].includes(request.method) && parseReportPath(pathname)) {
       res = await serveReportPermalink(request, {
-        load: publicRead(url, env, request.headers.get("cf-connecting-ip") || "unknown", undefined, dispatch),
+        load: publicRead(url, env, clientIp(request), undefined, dispatch),
         shell: () => serveShell(request, env),
         origin: siteOrigin(request, env),
         noindex: noindex(env),
@@ -550,7 +510,7 @@ export default {
     }
     else if (["GET", "HEAD"].includes(request.method) && legacyReportId(url)) {
       res = await redirectLegacyReport(request, {
-        load: publicRead(url, env, request.headers.get("cf-connecting-ip") || "unknown", undefined, dispatch),
+        load: publicRead(url, env, clientIp(request), undefined, dispatch),
         shell: () => serveShell(request, env),
         origin: siteOrigin(request, env),
         noindex: noindex(env),
@@ -559,7 +519,7 @@ export default {
     // #1367: /about, /picks, /trends, /reports, /interviews carry their own title and list in the HTML.
     else if (["GET", "HEAD"].includes(request.method) && (STATIC_PAGE_PATHS.includes(pathname) || REPORT_PAGE_PATHS.includes(pathname))) {
       res = await (STATIC_PAGE_PATHS.includes(pathname) ? serveStaticPage : serveReportsPage)(request, {
-        load: publicRead(url, env, request.headers.get("cf-connecting-ip") || "unknown", undefined, dispatch),
+        load: publicRead(url, env, clientIp(request), undefined, dispatch),
         shell: () => serveShell(request, env),
         origin: siteOrigin(request, env),
         noindex: noindex(env),
@@ -572,7 +532,7 @@ export default {
     // #1208: the weekly picks pages. Only while the public-weekly group is answered here; otherwise they do not exist.
     else if (["GET", "HEAD"].includes(request.method) && parseWeeklyPath(pathname)) {
       res = routeMode(env, "public-weekly") !== "worker" ? text(404, "not found") : await serveWeeklyPage(request, {
-        load: publicRead(url, env, request.headers.get("cf-connecting-ip") || "unknown", undefined, dispatch),
+        load: publicRead(url, env, clientIp(request), undefined, dispatch),
         shell: () => serveShell(request, env),
         origin: siteOrigin(request, env),
         noindex: noindex(env),
@@ -585,7 +545,7 @@ export default {
         res = await serveShell(request, env);
         if (known === "missing") res = new Response(res.body, { status: 404, headers: res.headers });
       } else res = await serveTopicPage(request, {
-        load: publicRead(url, env, request.headers.get("cf-connecting-ip") || "unknown", undefined, dispatch),
+        load: publicRead(url, env, clientIp(request), undefined, dispatch),
         shell: () => serveShell(request, env),
         origin: siteOrigin(request, env),
         noindex: noindex(env),
@@ -595,7 +555,7 @@ export default {
     else if (["GET", "HEAD"].includes(request.method) && entryPageId(pathname, url.search)) {
       // #1507: HTML cached at the edge, keyed by the projection revision.
       res = await withEdgeHtml(request, env, ctx, { sql: env.DB, enabled: true, serve: ({ time }) => serveEntryPage(request, {
-        load: publicRead(url, env, request.headers.get("cf-connecting-ip") || "unknown", undefined, dispatch),
+        load: publicRead(url, env, clientIp(request), undefined, dispatch),
         shell: () => serveShell(request, env),
         origin: siteOrigin(request, env),
         noindex: noindex(env),
@@ -607,7 +567,7 @@ export default {
     else if (["GET", "HEAD"].includes(request.method) && parseQaPermalink(pathname)) {
       const { serveQaPage } = await import("./qa-page.js");
       res = await withEdgeHtml(request, env, ctx, { sql: env.DB, enabled: true, serve: ({ time }) => serveQaPage(request, {
-        load: publicRead(url, env, request.headers.get("cf-connecting-ip") || "unknown", undefined, dispatch),
+        load: publicRead(url, env, clientIp(request), undefined, dispatch),
         shell: (canonical) => serveShell(request, env, canonical),
         origin: siteOrigin(request, env),
         noindex: noindex(env),
@@ -618,7 +578,7 @@ export default {
     // #1656: /search?q= carries the first page in the HTML. /search without a query stays the shell.
     else if (request.method === "GET" && searchPageRequest(url)) {
       res = await serveSearchPage(request, searchPageRequest(url), {
-        load: publicRead(url, env, request.headers.get("cf-connecting-ip") || "unknown", { [SEARCH_RENDER_HEADER]: "1" }, dispatch),
+        load: publicRead(url, env, clientIp(request), { [SEARCH_RENDER_HEADER]: "1" }, dispatch),
         shell: () => serveShell(request, env),
         origin: siteOrigin(request, env),
         noindex: noindex(env),
@@ -627,7 +587,7 @@ export default {
     // #1365: the home page, /entries and /discussions carry their list in the HTML (a page number is the only query kept).
     else if (request.method === "GET" && listPageRequest(url)) {
       res = await serveListPage(request, listPageRequest(url), {
-        load: publicRead(url, env, request.headers.get("cf-connecting-ip") || "unknown", undefined, dispatch),
+        load: publicRead(url, env, clientIp(request), undefined, dispatch),
         shell: () => serveShell(request, env),
         origin: siteOrigin(request, env),
         noindex: noindex(env),

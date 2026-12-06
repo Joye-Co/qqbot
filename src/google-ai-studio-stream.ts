@@ -6,7 +6,7 @@ import { geminiThinkingLevel, useThinkingLevel } from "./google-ai-studio.js";
  * Gemini on Google AI Studio through pi-ai's native `google-generative-ai` adapter, which keeps Gemini's thought
  * signatures across tool calls (the OpenAI-compatible endpoint returns them in `extra_content`, which
  * `openai-completions` drops), and sends `thinkingLevel` instead of pi-ai's token budget (useThinkingLevel).
- * The adapter refuses a custom fetch, so the key always travels on the request, also through the AI Gateway (no BYOK).
+ * The adapter refuses a custom fetch, so the key always travels on the request.
  */
 export function geminiStream(model: Model<"google-generative-ai">, context: Parameters<typeof googleStreamSimple>[1], options?: SimpleStreamOptions): AssistantMessageEventStream {
   // No level asked (raw jobs, reviews): low, the chat level, rather than pi-ai's "thinking off" budget of 0.

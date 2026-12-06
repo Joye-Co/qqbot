@@ -85,7 +85,7 @@ const rpcBody = (method: string, params: Record<string, unknown>) => JSON.string
 const mcpRequest = (method: string, params: Record<string, unknown> = {}, headers: Record<string, string> = {}) => new Request(`https://${HOST}/mcp`, {
   method: "POST",
   headers: {
-    "content-type": "application/json", accept: "application/json, text/event-stream", "cf-connecting-ip": "203.0.113.20",
+    "content-type": "application/json", accept: "application/json, text/event-stream", "x-real-ip": "203.0.113.20",
     "mcp-protocol-version": MODERN, "mcp-method": method, ...(params.name ? { "mcp-name": String(params.name) } : {}), ...headers,
   },
   body: rpcBody(method, params),

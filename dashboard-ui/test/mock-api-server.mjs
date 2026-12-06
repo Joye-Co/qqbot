@@ -941,10 +941,10 @@ const MODEL_IDS = {
   gemini4: ['vercel-gateway', 'google/gemini-4-argon'],
   hydrogen: ['google-ai-studio', 'gemini-4-hydrogen'],
 }
-// #988: gemini4 shows why it is unavailable on a Worker without its key or the AI Gateway; hydrogen is callable.
+// #988: gemini4 shows why it is unavailable on a Worker without its key; hydrogen is callable.
 const MODEL_AVAILABLE = {
   ds41: { available: true },
-  gemini4: { available: false, note: '群 Worker 缺 VERCEL_AI_GATEWAY_KEY，也没经 AI Gateway' },
+  gemini4: { available: false, note: '群 Worker 缺 VERCEL_AI_GATEWAY_KEY' },
   hydrogen: { available: true },
 }
 const modelMock = { setting: { primary: 'ds41', backup: [] }, source: 'row', updatedAt: '2026-10-19T03:12:00.000Z', updatedBy: 'password', audit: [
@@ -976,7 +976,7 @@ function modelState() {
     { key: 'jobs', label: '后台任务：审核、提炼、日报', follows: true, models: chain, note: '下一次任务生效' },
     { key: 'topics', label: '话题归类', follows: true, models: topics.length ? topics : [modelChoice('ds41')], note: '只用其中的 DeepSeek V4.1 Flash；都不是时用 DeepSeek 官方' },
     { key: 'bot', label: 'Mac mini 上的 bot', follows: true, models: chain, note: '约 1 分钟内同步下去；bot 自己回答的群，群模型文件仍优先' },
-    { key: 'web', label: '网页夹夹', follows: false, models: [{ alias: null, provider: 'deepseek-official', id: 'deepseek-chat', name: 'DeepSeek 官方' }], note: '经 AI Gateway 的 DeepSeek 端点，只能用 DeepSeek 官方，不跟随这里的设置' },
+    { key: 'web', label: '网页夹夹', follows: false, models: [{ alias: null, provider: 'deepseek-official', id: 'deepseek-flash', name: 'DeepSeek 官方' }], note: '直连 DeepSeek 官方，不跟随这里的设置' },
   ] }
 }
 

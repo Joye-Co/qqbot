@@ -79,7 +79,7 @@ test('an account whose quota is spent: 429 quota, as in chat', async () => {
 
 test('a guest: the spent cookie asks for login; the free question used up asks for login; a follow-up asks for login', async () => {
   const store = open();
-  const ip = { 'cf-connecting-ip': '198.51.100.8' };
+  const ip = { 'x-real-ip': '198.51.100.8' };
   // Cookie says the free question is spent.
   const spent = { ...ip, cookie: 'qb_guest=1' };
   const a = await shape(await handleCopilotRuntime(run(spent), env(store), deps));
@@ -94,7 +94,7 @@ test('a guest: the spent cookie asks for login; the free question used up asks f
   assert.equal(JSON.parse(b.body).code, 'login');
   assert.deepEqual(b, await shape(await handleWebAgent(chat(ip), env(store), { ...deps, ask: never })));
   // A follow-up in an existing conversation is a login prompt for a guest, like a chat with a threadId.
-  const other = { 'cf-connecting-ip': '198.51.100.9' };
+  const other = { 'x-real-ip': '198.51.100.9' };
   const c = await shape(await handleCopilotRuntime(run(other, [{ id: 'a0', role: 'assistant', content: '上一答' }]), env(store), deps));
   assert.equal(c.status, 401);
   assert.equal(JSON.parse(c.body).code, 'login');
@@ -110,7 +110,7 @@ test('an account with quota left passes the gate; only a run reads the quota; a 
   store.db.prepare("INSERT INTO rate_counters(namespace, subject, window, count, meta, expires_at) VALUES ('web_agent', ?, ?, ?, NULL, ?)").run('user-1', quotaDay(NOW), 20, NOW + 86_400_000);
   const info = await webAgentGate(new Request(`https://${HOST}${COPILOT_RUNTIME_PATH}/info`, { headers: { cookie: `${USER_COOKIE}=${TOKEN}` } }), env(store) as never, false, deps);
   assert.ok(!(info instanceof Response));
-  const guest = await webAgentGate(new Request(`https://${HOST}${COPILOT_RUNTIME_PATH}/agent/default/run`, { method: 'POST', headers: { 'cf-connecting-ip': '198.51.100.30' } }), env(store) as never, true, deps);
+  const guest = await webAgentGate(new Request(`https://${HOST}${COPILOT_RUNTIME_PATH}/agent/default/run`, { method: 'POST', headers: { 'x-real-ip': '198.51.100.30' } }), env(store) as never, true, deps);
   assert.ok(!(guest instanceof Response));
   assert.equal(guest.guest, true);
   assert.match(guest.spentCookie ?? '', /^qb_guest=1; HttpOnly; SameSite=Lax; Path=\/; Max-Age=31536000; Secure$/);

@@ -81,7 +81,7 @@ function envOf(raw, over = {}) {
 }
 
 async function call(env, method, pathname, opts = {}) {
-  const headers = { "cf-connecting-ip": opts.ip ?? IP_A, origin: opts.origin ?? `https://${HOST}` };
+  const headers = { "x-real-ip": opts.ip ?? IP_A, origin: opts.origin ?? `https://${HOST}` };
   if (opts.forwarded) headers["x-forwarded-for"] = opts.forwarded;
   if (opts.cookie) headers.cookie = opts.cookie;
   const init = { method, headers };
@@ -102,7 +102,7 @@ test("public entries match the edge whitelist and hide drafts, private sources a
   assert.equal(res.body.items.length, 1);
   assert.equal(res.body.items[0].id, "cache-when");
   assert.equal("status" in res.body.items[0], false);
-  const head = await worker.fetch(new Request(`https://${HOST}/api/public/entries`, { method: "HEAD", headers: { "cf-connecting-ip": IP_A } }), envOf(raw));
+  const head = await worker.fetch(new Request(`https://${HOST}/api/public/entries`, { method: "HEAD", headers: { "x-real-ip": IP_A } }), envOf(raw));
   assert.equal(head.status, 200);
   assert.equal(await head.text(), "");
 });
@@ -238,13 +238,13 @@ test("/k/<id> is 301 to the migrated answer or to /topics, and /knowledge to the
       ["/knowledge", 301, "/topics?filter=picks"],
       [`/knowledge?q=${encodeURIComponent("缓存")}&page=2`, 301, `/topics?filter=picks&q=${encodeURIComponent("缓存")}`],
     ]) {
-      const res = await worker.fetch(new Request(`https://${HOST}${path}`, { headers: { "cf-connecting-ip": IP_A } }), env);
+      const res = await worker.fetch(new Request(`https://${HOST}${path}`, { headers: { "x-real-ip": IP_A } }), env);
       assert.equal(res.status, status, path);
       assert.equal(res.headers.get("location"), location, path);
     }
     // The answer address it points to is the canonical one: the answer page does not redirect again.
     const assets = { fetch: async () => new Response("<!doctype html><html><head><title>x</title></head><body></body></html>", { status: 200, headers: { "content-type": "text/html" } }) };
-    const page = await worker.fetch(new Request(`https://${HOST}/a/knowledge-k-cache`, { headers: { "cf-connecting-ip": IP_A } }), { ...env, ASSETS: assets });
+    const page = await worker.fetch(new Request(`https://${HOST}/a/knowledge-k-cache`, { headers: { "x-real-ip": IP_A } }), { ...env, ASSETS: assets });
     assert.equal(page.status, 200);
     assert.deepEqual(seen, []);
     // #906: the topic list counts answers only.
@@ -516,7 +516,7 @@ test("search page: its own read skips search_zero, including a cache hit; a visi
   const rows = () => raw.prepare("SELECT channel, text, n FROM knowledge_gap_signals ORDER BY text").all().map((row) => ({ ...row }));
   const previous = globalThis.caches;
   globalThis.caches = { default: memoryCache() };
-  const page = (term) => worker.fetch(new Request(`https://${HOST}/search?q=${encodeURIComponent(term)}`, { headers: { "cf-connecting-ip": IP_A } }), env);
+  const page = (term) => worker.fetch(new Request(`https://${HOST}/search?q=${encodeURIComponent(term)}`, { headers: { "x-real-ip": IP_A } }), env);
   try {
     const first = await page(q);
     const html = await first.text();
@@ -532,7 +532,7 @@ test("search page: its own read skips search_zero, including a cache hit; a visi
     assert.match(api.headers.get("server-timing") ?? "", /desc="hit"/, "the page render stored the empty body");
     assert.deepEqual(rows(), [{ channel: "search_zero", text: q, n: 1 }], "the visitor's cache hit still counts");
     const spoof = await worker.fetch(new Request(`https://${HOST}/api/public/search?q=${encodeURIComponent(q)}`, {
-      headers: { "cf-connecting-ip": IP_A, "x-qqbot-search-render": "1" },
+      headers: { "x-real-ip": IP_A, "x-qqbot-search-render": "1" },
     }), env);
     assert.equal(spoof.status, 200);
     await spoof.text();
@@ -694,7 +694,7 @@ test("takedown and restore on the Worker (#729): paged admin lists, review histo
   assert.deepEqual(log, ["初稿", "审核：撤下", "审核：恢复"]);
 });
 
-test("login counts CF-Connecting-IP and model routes do not call the origin", async () => {
+test("login counts X-Real-IP and model routes do not call the origin", async () => {
   clearLoginLimits();
   clearPublicReads();
   const raw = database();
@@ -777,7 +777,7 @@ test("run-now buttons (#851, #1742): on by default unless ADMIN_JOBS_AT_EDGE=0, 
     const locked = await call(on(() => Response.json({ status: "locked", added: 0 })), "POST", "/api/knowledge/run", { cookie, body: {} });
     assert.deepEqual([locked.status, locked.body], [200, { status: "locked", added: 0 }]);
     // Like the origin, the knowledge run takes a JSON body.
-    const bad = await worker.fetch(new Request(`https://${HOST}/api/knowledge/run`, { method: "POST", headers: { "cf-connecting-ip": IP_A, cookie, origin: `https://${HOST}` }, body: "x" }), on(() => Response.json({ status: "ok" })));
+    const bad = await worker.fetch(new Request(`https://${HOST}/api/knowledge/run`, { method: "POST", headers: { "x-real-ip": IP_A, cookie, origin: `https://${HOST}` }, body: "x" }), on(() => Response.json({ status: "ok" })));
     assert.equal(bad.status, 400);
     assert.deepEqual(calls, []);
   } finally { globalThis.fetch = original; clearLoginLimits(); }
@@ -1523,10 +1523,10 @@ test("one public entry does not build visibleSet, and a D1 failure stays 503 (#1
   assert.equal(opened.body.items[0].featured, false);
   const assets = { fetch: async () => new Response("<!doctype html><html><head><title>x</title></head><body></body></html>", { status: 200, headers: { "content-type": "text/html" } }) };
   const pageEnv = { ...env, ASSETS: assets, TUNNEL_OFFLINE: "1" };
-  const page = await worker.fetch(new Request(`https://${HOST}${detail.body.items[0].path}`, { headers: { "cf-connecting-ip": IP_A } }), pageEnv);
+  const page = await worker.fetch(new Request(`https://${HOST}${detail.body.items[0].path}`, { headers: { "x-real-ip": IP_A } }), pageEnv);
   assert.equal(page.status, 200);
   assert.match(await page.text(), /什么时候值得缓存/);
-  const hiddenPage = await worker.fetch(new Request(`https://${HOST}/a/hidden-related`, { headers: { "cf-connecting-ip": IP_A } }), pageEnv);
+  const hiddenPage = await worker.fetch(new Request(`https://${HOST}/a/hidden-related`, { headers: { "x-real-ip": IP_A } }), pageEnv);
   assert.equal(hiddenPage.status, 404);
   assert.notEqual(await hiddenPage.text(), "答案暂时不可用");
   const failing = {
@@ -1537,7 +1537,7 @@ test("one public entry does not build visibleSet, and a D1 failure stays 503 (#1
   assert.equal(down.status, 503);
   assert.equal(down.body.code, "PUBLIC_ENTRY_PROJECTION_FAILED");
   assert.equal(down.body.error, "条目暂不可用");
-  const downPage = await worker.fetch(new Request(`https://${HOST}/a/cache-when`, { headers: { "cf-connecting-ip": IP_A } }), { ...pageEnv, DB: failing });
+  const downPage = await worker.fetch(new Request(`https://${HOST}/a/cache-when`, { headers: { "x-real-ip": IP_A } }), { ...pageEnv, DB: failing });
   assert.equal(downPage.status, 503);
   assert.equal(downPage.headers.get("retry-after"), "30");
   assert.equal(await downPage.text(), "答案暂时不可用");

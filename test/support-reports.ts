@@ -56,7 +56,7 @@ test('edge: reports, links and attachment reads are answered in the Worker, owne
     const cookie = `qb_user=${owner.token}`, otherCookie = `qb_user=${other.token}`, admin = `qb_dash=${adminToken}`;
     const call = (method: string, p: string, opts: { body?: unknown; cookie?: string; origin?: string } = {}) => worker.fetch(new Request(`https://${HOST}${p}`, {
       method,
-      headers: { 'cf-connecting-ip': '203.0.113.5', origin: opts.origin ?? `https://${HOST}`, ...(opts.cookie ? { cookie: opts.cookie } : {}), ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}) },
+      headers: { 'x-real-ip': '203.0.113.5', origin: opts.origin ?? `https://${HOST}`, ...(opts.cookie ? { cookie: opts.cookie } : {}), ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}) },
       ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
     }), env);
     const count = (table: string) => (raw.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;

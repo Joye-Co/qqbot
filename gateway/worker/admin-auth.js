@@ -1,7 +1,5 @@
 // Admin gate for the dashboard route groups (#335). Password sessions live in D1 as a hash.
-// Staging Access is an admin only when ENVIRONMENT is staging and the address is on ADMIN_EMAILS.
 import { createHash } from "node:crypto";
-import { isAdminEmail } from "../../src/accounts/auth-api.js";
 import { cookie, csrfOk, json } from "./http.js";
 import { sqlOf } from "./d1-batch.js";
 
@@ -22,16 +20,9 @@ export async function passwordVia(request, env) {
   return "password";
 }
 
-export async function accessVia(request, env) {
-  if (env?.ENVIRONMENT !== "staging") return null;
-  const { accessEmail } = await import("./index.js");
-  const email = await accessEmail(request, env);
-  return email && isAdminEmail(email, env.ADMIN_EMAILS) ? "access" : null;
-}
-
-/** "password", "access", or null. */
+/** "password" or null. */
 export async function adminVia(request, env) {
-  return (await passwordVia(request, env)) || (await accessVia(request, env));
+  return passwordVia(request, env);
 }
 
 /** A Response when the caller is not an admin or the POST fails CSRF. Otherwise the via string. */

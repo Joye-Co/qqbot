@@ -232,7 +232,7 @@ const PUBLIC_MAX = 120;
 const PUBLIC_CAP = 5_000;
 const publicHits = new Map();
 
-/** Public GETs, per CF-Connecting-IP. Stale windows are dropped; the table is not cleared. */
+/** Public GETs, per X-Real-IP. Stale windows are dropped; the table is not cleared. */
 export function allowPublicRead(ip, now = Date.now()) {
   let row = publicHits.get(ip);
   if (!row || now - row.start >= PUBLIC_WINDOW_MS) {

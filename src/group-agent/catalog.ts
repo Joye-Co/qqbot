@@ -20,12 +20,6 @@ export interface CatalogModel {
   contextWindow: number;
   maxTokens: number;
   secret: GroupSecretName;
-  /**
-   * The Worker sends this secret also through the AI Gateway, instead of a key stored there (BYOK, #722): pi-ai's
-   * native Gemini adapter refuses the custom fetch that drops the request's key, and a stored key would reach Google as
-   * a Bearer token, which it refuses. On the gateway the key goes in the URL (keyInQueryFetch, #1734).
-   */
-  keyOnRequest?: true;
   baseUrl: string;
   api: CatalogApi;
   cost: { input: number; output: number; cacheRead: number; cacheWrite: number };
@@ -77,11 +71,10 @@ export const GROUP_API_MODELS: readonly CatalogModel[] = [
     input: ["text", "image"],
     ...GEMINI4_HYDROGEN_LIMITS,
     secret: "GEMINI_API_KEY",
-    keyOnRequest: true,
     baseUrl: GOOGLE_AI_STUDIO_BASE_URL,
     api: "google-generative-ai",
     // Google AI Studio paid tier, USD per 1M tokens (checked 2026-11-17, https://aistudio.google.com/docs/pricing): output
-    // includes thinking; cache reads are implicit caching. No prompt-length tiers. Sent to the gateway as cf-aig-custom-cost.
+    // includes thinking; cache reads are implicit caching. No prompt-length tiers.
     cost: { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 },
     firstProgressMs: 45_000,
   },

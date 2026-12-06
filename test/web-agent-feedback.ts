@@ -44,10 +44,10 @@ function session(db: DatabaseSync, userId: string, token: string) {
   return `${USER_COOKIE}=${token}`;
 }
 const post = (db: DatabaseSync, body: unknown, headers: Record<string, string> = {}) => handleWebAgent(new Request(`https://${HOST}/api/agent/feedback`, {
-  method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.7', ...headers }, body: JSON.stringify(body),
+  method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.7', ...headers }, body: JSON.stringify(body),
 }), env(db), { now: () => NOW });
 const get = (db: DatabaseSync, turns: string, headers: Record<string, string> = {}) => handleWebAgent(new Request(`https://${HOST}/api/agent/feedback?turns=${turns}`, {
-  headers: { 'cf-connecting-ip': '198.51.100.7', ...headers },
+  headers: { 'x-real-ip': '198.51.100.7', ...headers },
 }), env(db), { now: () => NOW });
 const rows = (db: DatabaseSync) => db.prepare('SELECT * FROM answer_feedback ORDER BY turn_id').all() as Record<string, unknown>[];
 
@@ -76,7 +76,7 @@ test('a guest can vote; the same visitor on the same answer is one row, and it c
   assert.equal(row.viewer, 'guest');
   assert.equal(row.changes, 0);
   // another visitor is another row
-  assert.equal((await post(store.db, { turnId: GUEST_TURN, vote: 'down', reason: 'other' }, { 'cf-connecting-ip': '198.51.100.99' })).status, 200);
+  assert.equal((await post(store.db, { turnId: GUEST_TURN, vote: 'down', reason: 'other' }, { 'x-real-ip': '198.51.100.99' })).status, 200);
   assert.equal(rows(store.db).length, 2);
   store.close();
 });
@@ -130,7 +130,7 @@ test('an unknown turn is refused, a bad body is 400, a cross-site post is 403, a
 test('the Worker routes /api/agent/feedback to the web agent when WEB_AGENT_AT_EDGE is on', async () => {
   const store = open();
   const routed = await worker.fetch(new Request(`https://${HOST}/api/agent/feedback`, {
-    method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.7' }, body: JSON.stringify({ turnId: GUEST_TURN, vote: 'up' }),
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.7' }, body: JSON.stringify({ turnId: GUEST_TURN, vote: 'up' }),
   }), { ALLOWED_HOSTS: HOST, WEB_AGENT_AT_EDGE: '1', DB: fakeD1(store.db), ACCOUNT_SECRET: SECRET } as any);
   assert.equal(routed.status, 200);
   assert.equal(rows(store.db).length, 1);
