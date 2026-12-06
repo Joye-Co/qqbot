@@ -39,7 +39,7 @@ import { GroupIngest, IngestStageError, botEntry, entriesFromEvent, groupList, i
 import { messageMeta } from "./group-messages.js";
 import { groupSystemPrompt, readPromptState, type PromptState, protectedGroup } from "./prompt.js";
 import { executeClaimedTurn, runGroupRaw, runGroupTurn, storedFrom, turnNotice, turnResultLog, type GroupSecrets, type GroupTurnInput, type GroupTurnResult, type HostTool, type LoopDeps, defaultSystemPrompt } from "./loop.js";
-import { groupToolBudget, partialFindings } from "./tool-budget.js";
+import { groupToolBudget, partialFindings, toolLimitAddressee } from "./tool-budget.js";
 import { routerReads, turnReferences, type ActFn } from "./references.js";
 import { recentGroupFrom } from "./recent-chat.js";
 import { CloudDocumentStore, CloudDocuments, DOCUMENT_TOOL_NAMES, routerAct, type CloudDocumentDeps, type DocumentBucket } from "./documents.js";
@@ -69,7 +69,7 @@ import { initialPolicy, type QueuePolicy } from "../queue-policy.js";
 import { TASK_HARD_TIMEOUT_MS } from "../task-deadline.js";
 import { GroupAlerts, type AlertEnv } from "./alert.js";
 import { GroupWatch } from "./watch.js";
-import { explicitForward, fallbackFootnote } from "../reply-presentation.js";
+import { explicitForward, fallbackFootnote, shouldForward } from "../reply-presentation.js";
 import { publicName } from "../model-awareness-text.js";
 import { HOST_FALLBACKS, queueNotice, uncertainOperationNotice, userNotice } from "../user-notice.js";
 import { groupLabel } from "./gateway.js";
@@ -709,15 +709,20 @@ export class GroupAgent {
           budget.sendStarted = true;
           budget.close();
           // Like the bot (handler.ts): the footnote is shown, memory keeps `result.text` (storedFrom below).
-          const displayed = result.fallback ? `${effectiveText}\n\n${fallbackFootnote(publicName({ provider: result.provider, id: result.model }) ?? "模型")}` : effectiveText;
+          const baseDisplayed = result.fallback ? `${effectiveText}\n\n${fallbackFootnote(publicName({ provider: result.provider, id: result.model }) ?? "模型")}` : effectiveText;
           const sentIds: string[] = [];
           const box: { info?: DeliveryResult } = {};
-          // #1669: a capped turn stays one quoted reply. A merged forward drops the quote, which is how a
-          // long excerpt or a later chunk reached the group with nobody named on it.
+          // #1669 / #40: keep fallback / short capped replies as one quoted message, while letting a
+          // complete long answer use merged forward with a display-only addressee header (QQ forwards drop reply quotes).
           const askedForward = explicitForward(input.question);
-          const forward = (result.finalize === "budget" || result.finalize === "time") && askedForward !== true ? false : askedForward;
+          const capped = result.finalize === "budget" || result.finalize === "time";
+          const forward = capped && result.toolLimitFallback && askedForward !== true ? false : askedForward;
+          const singleImageBubble = !!(cardImages?.length && forward !== true && baseDisplayed.length <= 450);
+          const displayed = capped && !result.toolLimitFallback && !singleImageBubble && shouldForward(baseDisplayed, forward)
+            ? `正在回复 ${toolLimitAddressee(input.nick)}：\n${baseDisplayed}`
+            : baseDisplayed;
           delivery = await this.deliver({ groupId: input.groupId, replyTo: input.turnId, text: displayed, ...(cardImages ? { images: cardImages } : {}), forward, onMessage: id => sentIds.push(id), onResult: r => { box.info = r; } }).catch(() => { box.info = { delivery: "uncertain", code: "ERROR", attempts: 0, fallback: false }; return "uncertain" as const; });
-          this.deps.log?.("group_delivery", { delivery, ...(box.info ? { code: box.info.code, attempts: box.info.attempts, ...(box.info.fallback ? { fallback: true } : {}) } : {}) });
+          this.deps.log?.("group_delivery", { delivery, ...(box.info ? { code: box.info.code, attempts: box.info.attempts, ...(box.info.fallback ? { fallback: true } : {}), ...(box.info.chunkError ? { chunkError: box.info.chunkError } : {}) } : {}) });
           if (delivery !== "sent") told.deliveryFailure = deliveryFailure(box.info?.code);
           await this.recordAnswerIds(input, sentIds);
           if (input.userId && (delivery === "sent" || delivery === "uncertain")) {

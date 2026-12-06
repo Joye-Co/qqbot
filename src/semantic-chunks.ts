@@ -4,8 +4,11 @@ export class SemanticChunkError extends Error {
   }
 }
 
+/** Hard safety cap for a single indivisible link placed in its own forward node (#40). */
+const MAX_OVERSIZED_LINK = 1800;
+
 /** Lossless UTF-16 bounded semantic nodes. No network or normalization. */
-export function semanticChunks(text: string, limit = 450): string[] {
+export function semanticChunks(text: string, limit = 450, maxLinkLimit = Math.max(limit, MAX_OVERSIZED_LINK)): string[] {
   if (!Number.isInteger(limit) || limit < 2) throw new Error('invalid node limit');
   if (!text) return [];
   const protectedRanges: Array<[number, number]> = [];
@@ -37,11 +40,12 @@ export function semanticChunks(text: string, limit = 450): string[] {
       protectedRanges.push([match.index!, match.index! + match[0].length]);
   }
   protectedRanges.sort((a, b) => a[0] - b[0]);
-  if (protectedRanges.some(([a, b]) => b - a > limit)) throw new SemanticChunkError('indivisible_link');
+  if (protectedRanges.some(([a, b]) => b - a > maxLinkLimit)) throw new SemanticChunkError('indivisible_link');
   const safe = (p: number) => !(p > 0 && /[\uD800-\uDBFF]/.test(text[p - 1]!) && /[\uDC00-\uDFFF]/.test(text[p] ?? '')) &&
     !(text[p - 1] === '\r' && text[p] === '\n') && !protectedRanges.some(([a, b]) => a < p && p < b);
   const boundaries = new Map<number, number>();
   const add = (p: number, score: number) => { if (safe(p)) boundaries.set(p, Math.max(score, boundaries.get(p) ?? 0)); };
+  for (const [a, b] of protectedRanges) if (b - a > limit) { add(a, 1); add(b, 1); }
   const lines = [...text.matchAll(/[^\r\n]*(?:\r\n|\n|\r|$)/g)].filter(m => m[0]);
   const heading = (s: string) => /^(?:#{1,6}\s+|[一二三四五六七八九十百]+[、．.]|第[一二三四五六七八九十百\d]+[章节部分]|(?:总结|小结|结语|前言)[：:]|[【\[]?\d{1,2}:\d{2}(?::\d{2})?(?:[】\]]|\s))/.test(s.trim());
   const item = (s: string) => /^\s*(?:[-+*•]\s+|\d+[.)、]\s*)/.test(s);
@@ -89,6 +93,12 @@ export function semanticChunks(text: string, limit = 450): string[] {
   const allowed = (p: number) => !titleRanges.some(([a, b]) => a < p && p <= b);
   const out: string[] = []; let start = 0;
   while (start < text.length) {
+    const oversized = protectedRanges.find(([a, b]) => a === start && b - a > limit);
+    if (oversized) {
+      out.push(text.slice(start, oversized[1]));
+      start = oversized[1];
+      continue;
+    }
     const max = Math.min(start + limit, text.length);
     let end = 0, best = 0;
     if (max === text.length) end = max;

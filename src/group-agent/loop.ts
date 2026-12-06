@@ -24,7 +24,7 @@ import { modelNoticeCode, uncertainOperationNotice, userNotice } from "../user-n
 import { httpStatus, type AttemptTrace, type TurnTrace } from "./turn-log.js";
 import { profilePlaceholder, withoutBlock } from "../profiles/facts.js";
 import { imageStatusNote, imageTrace, readTurnImages, turnImageRefs, unreadImages, type ImageBlock, type ImageReader, type ImageSource, type TurnImages } from "./turn-images.js";
-import { abortedByDeadline, groupToolBudget, settleToolLimitAnswer, type FinalizeReason, type GroupToolBudget } from "./tool-budget.js";
+import { abortedByDeadline, groupToolBudget, settleToolLimitResult, type FinalizeReason, type GroupToolBudget } from "./tool-budget.js";
 import { AttemptClock, localDay, type TracedAttempt } from "../observability/llm-trace.js";
 import type { TraceSink } from "../observability/exporter.js";
 
@@ -114,6 +114,8 @@ export interface GroupTurnResult {
    * or the deadline still fired after some lookups (`deadline_partial`).
    */
   finalize?: FinalizeReason;
+  /** True when a capped turn had no usable model answer and fell back to `toolLimitFallback` (#40). */
+  toolLimitFallback?: true;
   /** A tool in this turn returned private material; the answer stays out of public projections. */
   privateKnowledge?: boolean;
   duplicate: boolean;
@@ -271,7 +273,7 @@ function logUnavailable(deps: Pick<LoopDeps, "log">, model: CatalogModel, secret
 
 interface AttemptOutcome {
   text: string; failure?: Failure; refusal: boolean; tools: string[]; sendStarted: boolean; called: boolean; trace: AttemptTrace;
-  /** Set when the call could not run without its Worker secret (#988). */ unavailable?: true; finalize?: FinalizeReason;
+  /** Set when the call could not run without its Worker secret (#988). */ unavailable?: true; finalize?: FinalizeReason; toolLimitFallback?: true;
   /** The trace export's copy: the same attempt with its system prompt, tool definitions, parameters and timing. */
   traced: TracedAttempt;
 }
@@ -403,7 +405,8 @@ export async function runAttempt(model: CatalogModel, prompt: string, tools: Hos
   // Tool excerpts stay out of the group. The deadline path does not reach here (it returned above).
   if (toolBudget.finalize) {
     const prose = messages.filter(message => message.role === "assistant").map(message => assistantText(message));
-    return done({ text: settleToolLimitAnswer(prose, deps.askerNick), ...base, finalize: toolBudget.finalize, trace: trace() });
+    const settled = settleToolLimitResult(prose, deps.askerNick);
+    return done({ text: settled.text, ...base, finalize: toolBudget.finalize, ...(settled.fallback ? { toolLimitFallback: true as const } : {}), trace: trace() });
   }
   if (!stillCalling && text) return done({ text, ...base, trace: trace() });
   if (!text) return done({ text: "", failure: "service", ...base, trace: trace("service") });
@@ -539,7 +542,7 @@ export async function executeClaimedTurn(input: GroupTurnInput, deps: LoopDeps):
     if (outcome.finalize) finalize = outcome.finalize;
     if (index > 0) fallback = true;
     if (outcome.refusal) return pack({ text: "", provider, model: modelId, fallback, tools, attempts, skipped: plan.skipped, ...marked() });
-    if (!outcome.failure) return pack({ text: outcome.text, provider, model: modelId, fallback, tools, attempts, skipped: plan.skipped, ...(outcome.finalize ? { finalize: outcome.finalize } : {}), ...marked() });
+    if (!outcome.failure) return pack({ text: outcome.text, provider, model: modelId, fallback, tools, attempts, skipped: plan.skipped, ...(outcome.finalize ? { finalize: outcome.finalize } : {}), ...(outcome.toolLimitFallback ? { toolLimitFallback: true as const } : {}), ...marked() });
     lastFailure = outcome.failure;
   }
   return pack({ text: "", provider, model: modelId, fallback, tools, attempts, skipped: plan.skipped, ...(lastFailure ? { failure: lastFailure } : {}), ...marked() });

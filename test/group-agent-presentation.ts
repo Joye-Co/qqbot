@@ -8,6 +8,7 @@ import { createFauxCore, fauxAssistantMessage, fauxText } from "@earendil-works/
 import { GroupAgent } from "../src/group-agent/object.js";
 import { routerDelivery, type DeliveryResult } from "../src/group-agent/deliver.js";
 import { MemoryGroupSessionStore } from "../src/group-agent/session-store.js";
+import { SemanticChunkError, semanticChunks } from "../src/semantic-chunks.js";
 
 const GROUP = "7";
 const LONG = "这是一段很长的回答。".repeat(30);
@@ -155,4 +156,25 @@ test("#1463 a later chunk that cannot be sent after earlier ones went out is unc
   const r = scripted(["OK", "REFUSED"]);
   assert.equal(await r.send(Array.from({ length: 12 }, (_, i) => `第${i}段。`.repeat(60)).join("\n\n"), false), "uncertain");
   assert.equal(r.calls.length, 2);
+});
+
+test("#40 an oversized URL (451..1800 chars) stays intact in its own forward node instead of silently falling back to plain spam", async () => {
+  const longUrl = `https://example.com/search?q=${"a".repeat(500)}`;
+  const body = `${"前面是一段正常的技术说明与背景介绍。".repeat(12)}\n参考链接：${longUrl}\n${"后面是补充结论与实践建议。".repeat(12)}`;
+  const nodes = semanticChunks(body, 450);
+  assert.equal(nodes.join(""), body, "chunking must remain lossless");
+  assert.ok(nodes.includes(longUrl), "oversized URL should occupy its own intact node");
+
+  const r = scripted(["OK"]);
+  assert.equal(await r.send(body), "sent");
+  assert.deepEqual(r.calls.map(c => c.action), ["send_group_forward_msg"]);
+  assert.equal(r.results[0]!.chunkError, undefined);
+
+  // Pathological links past the hard ceiling still fail cleanly and surface chunkError instead of being swallowed silently.
+  const hugeUrl = `https://example.com/x?p=${"b".repeat(1900)}`;
+  assert.throws(() => semanticChunks(`说明：${hugeUrl}`, 450), (err: unknown) => err instanceof SemanticChunkError && err.code === "indivisible_link");
+  const fallback = scripted(["OK", "OK"]);
+  assert.equal(await fallback.send(`说明：${hugeUrl}`), "sent");
+  assert.equal(fallback.calls[0]!.action, "send_group_msg");
+  assert.equal(fallback.results[0]!.chunkError, "indivisible_link");
 });
