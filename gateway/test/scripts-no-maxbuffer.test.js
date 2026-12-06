@@ -16,9 +16,3 @@ for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.mjs'))) {
     assert.doesNotMatch(src, /(?:execFileSync|spawnSync)\([^)]*wrangler[^)]*encoding/s);
   });
 }
-
-test('local-workerd uses runCaptured for wrangler', async () => {
-  const src = await fs.promises.readFile(path.join(dir, 'local-workerd.mjs'), 'utf8');
-  assert.match(src, /runCaptured\('npx'/);
-  assert.doesNotMatch(src, /execFileSync/);
-});

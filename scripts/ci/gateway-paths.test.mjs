@@ -22,7 +22,6 @@ const workflow = readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8
 test('gateway path list is exactly the scanned dependency set', () => {
   assert.deepEqual(GATEWAY_PATHS, [
     'gateway/',
-    'monitor/',
     'connector/',
     'content-webhook/',
     'reports/',
@@ -97,7 +96,6 @@ test('gateway path list is exactly the scanned dependency set', () => {
     'src/google-ai-studio.ts',
     'dashboard-ui/index.html',
     'dashboard-ui/site-images.ts',
-    'group-agent/wrangler.example.jsonc',
     'skills/jiajia/SKILL.md',
     'package.json',
     'pnpm-lock.yaml',
@@ -109,8 +107,6 @@ test('scanned imports and reads stay inside the locked paths', () => {
   const scan = scanGatewayDependencies(root, workflow);
   assert.deepEqual(scan.unresolved, []);
   assert.deepEqual(scan.dynamic, [
-    'gateway/scripts/check-worker-bundle.mjs readFileSync: path.join(gateway, \'..\', \'package.json\')',
-    'gateway/scripts/check-worker-bundle.mjs readFileSync: path.join(gateway, \'package.json\')',
     'gateway/scripts/static-output.mjs readFileSync: path.join(root, \'index.html\')',
     'gateway/scripts/static-output.mjs readFileSync: path.join(root, \'robots.txt\')',
     'gateway/scripts/static-output.mjs readFileSync: path.join(root, \'updates.html\')',
@@ -140,7 +136,6 @@ test('scanned imports and reads stay inside the locked paths', () => {
   assert.ok(scan.entries.includes('connector/test/group-gate.test.js'));
   assert.deepEqual(GATEWAY_JOB_ROOTS, [
     'gateway/',
-    'monitor/',
     'connector/',
     'content-webhook/',
     'reports/',
@@ -189,7 +184,6 @@ const cases = [
   ['nested package.json is the package root', 'pull_request', ['scheduler/package.json'], true],
   ['workflow runs', 'pull_request', ['.github/workflows/ci.yml'], true],
   ['other workflow skips', 'pull_request', ['.github/workflows/dashboard.yml'], false],
-  ['group Worker wrangler read runs (#851)', 'pull_request', ['group-agent/wrangler.example.jsonc'], true],
   ['dashboard http skips', 'pull_request', ['test/dashboard-http.ts'], false],
   ['other test skips', 'pull_request', ['test/brain.ts'], false],
   ['empty change list runs', 'pull_request', [], true],

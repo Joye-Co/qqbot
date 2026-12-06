@@ -264,7 +264,7 @@ test('this guard implementation, its tests, and harness files pass strict check'
   assert.deepEqual(problems, []);
 });
 
-test('flags tracked real wrangler configs and non-placeholder D1 UUIDs while allowing examples', () => {
+test('flags tracked wrangler configs and non-placeholder D1 UUIDs', () => {
   const realUuid = '12345678-1234-4234-8234-1234567890ab';
   const nilUuid = '00000000-0000-0000-0000-000000000000';
   const problems = ossPrivacyProblems({
@@ -272,14 +272,15 @@ test('flags tracked real wrangler configs and non-placeholder D1 UUIDs while all
       { path: 'gateway/wrangler.jsonc', text: '{"name":"qqbot-dashboard"}\n' },
       { path: 'group-agent/wrangler.staging.jsonc', text: '{"name":"x"}\n' },
       { path: 'gateway/wrangler.example.jsonc', text: '{"database_id": "<your-prod-d1-database-id>"}\n' },
-      { path: 'scheduler/wrangler.example.jsonc', text: `{"database_id": "${nilUuid}"}\n` },
-      { path: 'connector/wrangler.example.jsonc', text: `{"database_id": "${realUuid}"}\n` },
+      { path: 'config.example.json', text: `{"database_id": "${nilUuid}"}\n` },
+      { path: 'config.sample.json', text: `{"database_id": "${realUuid}"}\n` },
     ],
     strict: true,
     denylistFile: '',
   });
-  assert.equal(problems.length, 3, problems.join('\n'));
-  assert.match(problems[0], /^gateway\/wrangler\.jsonc: tracked real wrangler config/);
-  assert.match(problems[1], /^group-agent\/wrangler\.staging\.jsonc: tracked real wrangler config/);
-  assert.match(problems[2], /^connector\/wrangler\.example\.jsonc:1: non-placeholder D1 database_id UUID/);
+  assert.equal(problems.length, 4, problems.join('\n'));
+  assert.match(problems[0], /^gateway\/wrangler\.jsonc: tracked wrangler config/);
+  assert.match(problems[1], /^group-agent\/wrangler\.staging\.jsonc: tracked wrangler config/);
+  assert.match(problems[2], /^gateway\/wrangler\.example\.jsonc: tracked wrangler config/);
+  assert.match(problems[3], /^config\.sample\.json:1: non-placeholder D1 database_id UUID/);
 });

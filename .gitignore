@@ -2,15 +2,6 @@ node_modules/
 config.json
 config.local.json
 config.override.json
-.wrangler/
-*/.wrangler/
-connector/wrangler.jsonc
-content-webhook/wrangler.jsonc
-gateway/wrangler.jsonc
-group-agent/wrangler.jsonc
-monitor/wrangler.jsonc
-reports/wrangler.jsonc
-scheduler/wrangler.jsonc
 deploy/vps/Caddyfile.vps
 //sandbox/
 corpus/blog/

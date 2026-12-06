@@ -1,6 +1,6 @@
-// #1530: the synthetic account, login and metering config shared by check-mcp-workerd.mjs (CI) and mcp-local.mjs
-// (manual), so a local /mcp that the smoke check accepts is also the one measure runs against. Synthetic values only,
-// inserted into a temp local D1; none is a real key or secret.
+// #1530: the synthetic account, login and metering config shared by check-mcp-http.mjs (CI)
+// and mcp-synthetic.test.js. Synthetic values only, inserted into an in-memory SQLite DB;
+// none is a real key or secret.
 import { createHash } from 'node:crypto';
 
 // Without these the account layer or the quota cannot run, and every tools/call is HTTP 200 with isError and

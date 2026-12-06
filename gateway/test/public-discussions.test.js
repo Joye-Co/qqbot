@@ -1,7 +1,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { startLocalWorker } from "../scripts/local-workerd.mjs";
+import { startLocalHttpServer } from "../scripts/local-http.mjs";
 import { beijingDay } from "../lib/discussion-day.js";
 
 const token = "a".repeat(64);
@@ -16,7 +16,7 @@ const now = "2026-11-02T10:00:00.000Z";
 let worker;
 
 before(async () => {
-  worker = await startLocalWorker({
+  worker = await startLocalHttpServer({
     name: "public-discussions-test",
     entry: `import { handlePublicDiscussions } from ${JSON.stringify(new URL("../worker/public-discussions-route.js", import.meta.url).pathname)};
       import { handleAdminContent } from ${JSON.stringify(new URL("../worker/admin-content-route.js", import.meta.url).pathname)};

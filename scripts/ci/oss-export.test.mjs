@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { exportCleanRepo, verifyExportedTree } from '../oss-export.mjs';
-import { WRANGLER_TARGETS } from '../render-wrangler.mjs';
 
 function makeSyntheticRepo() {
   const src = fs.mkdtempSync(path.join(os.tmpdir(), 'qqbot-oss-src-'));
@@ -13,16 +12,15 @@ function makeSyntheticRepo() {
   execFileSync('git', ['config', 'user.name', 'Example Test'], { cwd: src });
   execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: src });
 
-  fs.writeFileSync(path.join(src, '.gitignore'), 'config.json\n*/wrangler.jsonc\ngateway/public/\n');
+  fs.writeFileSync(path.join(src, '.gitignore'), 'config.json\ndeploy/vps/prod.env\ngateway/public/\n');
   fs.writeFileSync(path.join(src, 'README.md'), '# Synthetic Repo\n');
+  fs.writeFileSync(path.join(src, 'config.example.json'), '{"admins":[]}\n');
   fs.writeFileSync(path.join(src, 'config.json'), '{"admins":[123456]}\n');
+  fs.mkdirSync(path.join(src, 'deploy/vps'), { recursive: true });
+  fs.writeFileSync(path.join(src, 'deploy/vps/env.example'), 'SECRET=placeholder\n');
+  fs.writeFileSync(path.join(src, 'deploy/vps/prod.env'), 'SECRET=real-local-secret\n');
   fs.mkdirSync(path.join(src, 'gateway/public'), { recursive: true });
   fs.writeFileSync(path.join(src, 'gateway/public/robots.txt'), 'User-agent: *\n');
-  for (const target of WRANGLER_TARGETS) {
-    fs.mkdirSync(path.join(src, target), { recursive: true });
-    fs.writeFileSync(path.join(src, target, 'wrangler.example.jsonc'), '{"name":"qqbot-ex"}\n');
-    fs.writeFileSync(path.join(src, target, 'wrangler.jsonc'), '{"database_id":"fake-local-id"}\n');
-  }
   execFileSync('git', ['add', '-A'], { cwd: src });
   execFileSync('git', ['add', '--force', 'gateway/public/robots.txt'], { cwd: src });
   execFileSync('git', ['commit', '-m', 'first commit'], { cwd: src, stdio: 'ignore' });
@@ -55,12 +53,11 @@ test('oss-export creates a clean single-commit main/production repo excluding gi
     });
     assert.equal(res.commitCount, 1);
     assert.equal(fs.existsSync(path.join(out, 'config.json')), false);
+    assert.equal(fs.existsSync(path.join(out, 'deploy/vps/prod.env')), false);
+    assert.equal(fs.existsSync(path.join(out, 'config.example.json')), true);
+    assert.equal(fs.existsSync(path.join(out, 'deploy/vps/env.example')), true);
     const outTracked = execFileSync('git', ['ls-files'], { cwd: out, encoding: 'utf8' });
     assert.match(outTracked, /gateway\/public\/robots\.txt/);
-    for (const target of WRANGLER_TARGETS) {
-      assert.equal(fs.existsSync(path.join(out, target, 'wrangler.jsonc')), false);
-      assert.equal(fs.existsSync(path.join(out, target, 'wrangler.example.jsonc')), true);
-    }
 
     const verified = verifyExportedTree(out);
     assert.equal(verified.commitCount, 1);

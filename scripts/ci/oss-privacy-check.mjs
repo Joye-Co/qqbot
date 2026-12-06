@@ -33,7 +33,7 @@ export const VPS_CUTOVER_ALLOWLIST = Object.freeze([]);
 const TRACKED_CONFIG_RE = /(?:^|\/)(?:config(?:\.local|\.override)?\.json|\.env(?:\.(?!example$|sample$|template$)[^/]+)?)$/;
 const TRACKED_DEPLOY_ENV_RE = /(?:^|\/)deploy\/(?:vps|langfuse)\/(?!.*\.(?:example|sample|template)\.env$).+\.env$/;
 const TRACKED_REAL_CADDY_RE = /(?:^|\/)deploy\/vps\/Caddyfile\.vps$/;
-const TRACKED_REAL_WRANGLER_RE = /(?:^|\/)wrangler(?:\.(?!(?:example|sample|template)\.jsonc$)[^/]+)?\.jsonc$/;
+const TRACKED_REAL_WRANGLER_RE = /(?:^|\/)wrangler(?:\.[^/]+)?\.jsonc$/;
 const TRACKED_WRANGLER_CACHE_RE = /(?:^|\/)\.wrangler\//;
 const REAL_D1_ID_RE = /"database_id"\s*:\s*"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/i;
 const LOCKFILE_RE = /(?:^|\/)(?:pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$/;
@@ -164,7 +164,7 @@ export function ossPrivacyProblems({
     }
 
     if (TRACKED_REAL_WRANGLER_RE.test(filePath)) {
-      problems.push(`${filePath}: tracked real wrangler config must not be committed (use wrangler.example.jsonc)`);
+      problems.push(`${filePath}: tracked wrangler config must not be committed`);
     }
 
     if (isExcludedContentPath(filePath)) continue;

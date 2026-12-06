@@ -51,7 +51,6 @@ export const LEGACY_SRC_READ_FILES = [
   'dashboard-ui/test/topbar-undock.test.ts',
   'dashboard-ui/test/topic-analytics.test.ts',
   'dashboard-ui/test/updates.test.ts',
-  'test/group-agent-documents.ts',
 ];
 
 export function orphanTestProblems({ files, checkStaleAllowlist = false }) {

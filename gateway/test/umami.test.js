@@ -93,8 +93,3 @@ test("csp helper leaves an unconfigured policy alone", () => {
   assert.match(both, /script-src 'self' https:\/\/analytics\.example\.test/);
   assert.match(both, /connect-src 'self' https:\/\/analytics\.example\.test/);
 });
-
-test("umami values stay in the Worker console, not in wrangler.example.jsonc", () => {
-  const raw = fs.readFileSync(new URL("../wrangler.example.jsonc", import.meta.url), "utf8");
-  assert.doesNotMatch(raw, /UMAMI_|umami\.|website-id/i);
-});

@@ -232,14 +232,16 @@ test("#1558: the next minute window starts fresh and old minute rows are purged"
   assert.deepEqual(raw.prepare("SELECT CAST(window AS INTEGER) AS minute FROM rate_counters WHERE namespace = 'mcp_minute' ORDER BY minute").all().map((r) => r.minute), [nowMin - 1, nowMin]);
 });
 
-test("the minute number shown on the account page is the one the rate-limit binding enforces (#1537)", () => {
-  // wrangler.jsonc has comments; take each MCP_LIMIT binding's limit and period by pattern.
-  const text = fs.readFileSync("gateway/wrangler.example.jsonc", "utf8");
-  const bindings = [...text.matchAll(/"name":\s*"MCP_LIMIT"[^}]*?"limit":\s*(\d+),\s*"period":\s*(\d+)/g)];
-  assert.equal(bindings.length, 2, "production and staging");
-  for (const [, limit, period] of bindings) {
-    assert.equal(Number(limit), MCP_MINUTE_LIMIT);
-    assert.equal(Number(period), 60, "it is a per-minute number only while the period is 60 seconds");
+test("the minute number shown on the account page is the one the rate-limit binding enforces (#1537)", async () => {
+  const { defaultRateLimits } = await import("../src/server/rate-limit.js");
+  const limits = defaultRateLimits();
+  try {
+    assert.equal(limits.MCP_LIMIT.maxRequests, MCP_MINUTE_LIMIT);
+    assert.equal(limits.MCP_LIMIT.periodSeconds, 60, "it is a per-minute number only while the period is 60 seconds");
+  } finally {
+    limits.AUTH_LIMIT.close();
+    limits.SEARCH_LIMIT.close();
+    limits.MCP_LIMIT.close();
   }
 });
 

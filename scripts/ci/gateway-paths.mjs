@@ -1,7 +1,7 @@
 // Paths that can change the result of the CI gateway job (#675).
-// The job runs plain `node --test` (no TypeScript loader) for gateway, monitor,
-// connector, content-webhook, reports and scheduler, plus the local D1 migration
-// check. A pull request skips that job only when none of these paths changed.
+// The job runs plain `node --test` (no TypeScript loader) for gateway,
+// connector, content-webhook, reports and scheduler, plus the local SQLite migration
+// and loopback HTTP checks. A pull request skips that job only when none of these paths changed.
 // Skipping uses the job `if`, so the required check name `gateway` still passes.
 // Push, schedule, manual runs, and an unknown or empty file list always run it.
 import fs from 'node:fs';
@@ -18,7 +18,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // named in the root manifest.
 export const GATEWAY_PATHS = [
   'gateway/',
-  'monitor/',
   'connector/',
   'content-webhook/',
   'reports/',
@@ -93,7 +92,6 @@ export const GATEWAY_PATHS = [
   'src/google-ai-studio.ts',
   'dashboard-ui/index.html',
   'dashboard-ui/site-images.ts',
-  'group-agent/wrangler.example.jsonc',
   'skills/jiajia/SKILL.md',
   'package.json',
   'pnpm-lock.yaml',

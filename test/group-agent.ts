@@ -20,6 +20,8 @@ import { storeDayOf } from "../src/dashboard/message-rules.js";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import worker from "../src/group-agent/worker.js";
+import { GROUP_AGENT_CRONS } from "../src/server/qqbot-app.js";
+import { matchesCron } from "../src/server/cron.js";
 import { initialPolicy } from "../src/queue-policy.js";
 
 const ANTHROPIC_OFFICIAL_PROVIDER = "anthropic-official";
@@ -359,121 +361,16 @@ test("a turn uses the selected group model instead of the API default", async ()
   assert.equal(skipped.provider, "");
 });
 
-// ---------------------------------------------------------------- wrangler (#837)
-
-/** The repo's wrangler files only carry whole-line comments, the same reading the other config tests use. */
-function wranglerConfig(dir: string) {
-  const raw = readFileSync(join(dir, "wrangler.example.jsonc"), "utf8");
-  return { raw, config: JSON.parse(raw.replace(/^\s*\/\/.*$/gm, "")) };
-}
+// ---------------------------------------------------------------- runtime cron schedule
 
 const GROUP_CRONS = ["* * * * *", "0 */3 * * *", "30 */3 * * *", "*/10 * * * *", "15 * * * *", "*/5 * * * *", "5 16 * * *", "7 * * * *", "37 * * * *", "35 19 * * *", "12 */6 * * *"];
-const STAGING_DB = { binding: "DB", database_name: "qqbot-database-staging", database_id: "<your-staging-d1-database-id>" };
-const PRODUCTION_DB = { binding: "DB", database_name: "qqbot-database", database_id: "<your-prod-d1-database-id>" };
 
-test("group-agent wrangler (#837): the top level is still exactly staging, env.production uses production resources only", () => {
-  const { raw, config } = wranglerConfig("group-agent");
-  const { env, ...staging } = config;
-  // `npx wrangler deploy --config group-agent/wrangler.jsonc` (no --env) keeps deploying this, unchanged.
-  assert.deepEqual(staging, {
-    name: "qqbot-group-agent-staging",
-    main: "../src/group-agent/worker.ts",
-    compatibility_date: "2026-10-01",
-    compatibility_flags: ["nodejs_compat"],
-    rules: [{ type: "Data", globs: ["**/*.bcmap"] }],
-    keep_vars: true,
-    // #961: staging logs every turn; vars are not inherited, so production stays off until its dashboard sets it.
-    vars: { GROUP_TURN_LOG: "on", CLOUD_DAILY_STATS: "on", MEMBER_PROFILES: "on", KNOWLEDGE_GAP: "on", PERSONA_DREAM: "on" },
-    workers_dev: false,
-    preview_urls: false,
-    durable_objects: { bindings: [
-      { name: "GROUP_AGENT", class_name: "GroupAgent" },
-      { name: "ROUTER", class_name: "Router", script_name: "qqbot-connector-staging" },
-    ] },
-    // #1203: bge-m3 for the knowledge-gap board; used when KNOWLEDGE_GAP_VECTOR=on.
-    ai: { binding: "AI" },
-    d1_databases: [STAGING_DB],
-    // #914: see_image reads the bucket the connector's /media writes.
-    // #882: the group-file archive, staging only; production declaring it is the opt-in.
-    r2_buckets: [
-      { binding: "SESSION_BUCKET", bucket_name: "qqbot-sessions-staging" },
-      { binding: "MEDIA_BUCKET", bucket_name: "qqbot-media-staging" },
-      { binding: "GROUP_FILE_BUCKET", bucket_name: "qqbot-group-files-staging" },
-    ],
-    triggers: { crons: GROUP_CRONS },
-    // #870: the blog deployment Queue's Worker consumer, staging only.
-    queues: { consumers: [{ queue: "qqbot-content-webhook-staging", max_batch_size: 1, max_concurrency: 1, max_retries: 20 }] },
-    observability: { enabled: true, head_sampling_rate: 1 },
-    // The model-call traces' release when no GIT_COMMIT is set.
-    version_metadata: { binding: "CF_VERSION_METADATA" },
-    migrations: [{ tag: "v1", new_sqlite_classes: ["GroupAgent"] }],
-  });
-  assert.deepEqual(Object.keys(env), ["production"]);
-  // Bindings are not inherited by wrangler environments, so production spells every one of them out.
-  assert.deepEqual(env.production, {
-    name: "qqbot-group-agent",
-    durable_objects: { bindings: [
-      { name: "GROUP_AGENT", class_name: "GroupAgent" },
-      { name: "ROUTER", class_name: "Router", script_name: "qqbot-connector" },
-    ] },
-    // #1736: the same Workers AI binding; vector mode still needs KNOWLEDGE_GAP_VECTOR=on in the production dashboard.
-    ai: { binding: "AI" },
-    d1_databases: [PRODUCTION_DB],
-    // #1034: declaring the archive bucket is production's opt-in for the main group's files.
-    r2_buckets: [
-      { binding: "SESSION_BUCKET", bucket_name: "qqbot-sessions" },
-      { binding: "MEDIA_BUCKET", bucket_name: "qqbot-media" },
-      { binding: "GROUP_FILE_BUCKET", bucket_name: "qqbot-group-files" },
-    ],
-    triggers: { crons: GROUP_CRONS },
-    // #1032: the production blog deployment Queue, same parameters as staging.
-    queues: { consumers: [{ queue: "qqbot-content-webhook", max_batch_size: 1, max_concurrency: 1, max_retries: 20 }] },
-    version_metadata: { binding: "CF_VERSION_METADATA" },
-    migrations: [{ tag: "v1", new_sqlite_classes: ["GroupAgent"] }],
-  });
-  assert.equal(JSON.stringify(env.production).includes("staging"), false);
-  assert.equal(JSON.stringify(staging).includes(PRODUCTION_DB.database_id), false);
-  assert.equal(env.production.vars, undefined, "variables and secrets stay in the console (keep_vars)");
-  // #1736: every top-level binding is spelled out for production, so wrangler has nothing to warn about.
-  for (const key of ["durable_objects", "ai", "d1_databases", "r2_buckets", "triggers", "queues", "version_metadata", "migrations"]) {
-    assert.ok(key in env.production, `env.production.${key}`);
+test("group-agent runtime crons match the expected schedule and parse cleanly", () => {
+  assert.deepEqual([...GROUP_AGENT_CRONS].sort(), [...GROUP_CRONS].sort());
+  const probe = new Date("2026-10-19T16:05:00.000Z");
+  for (const expr of GROUP_AGENT_CRONS) {
+    assert.equal(typeof matchesCron(expr, probe), "boolean", expr);
   }
-  assert.equal(raw.includes("@"), false);
-});
-
-test("wrangler (#837): the production Workers bind each other by their production names", () => {
-  const group = wranglerConfig("group-agent").config;
-  const connector = wranglerConfig("connector").config;
-  const scheduler = wranglerConfig("scheduler").config;
-  const reports = wranglerConfig("reports").config;
-  const groupName = group.env.production.name;
-  const connectorName = connector.name;
-  assert.equal(connectorName, "qqbot-connector");
-  const script = (bindings: { name: string; script_name?: string }[], name: string) => bindings.find(b => b.name === name)?.script_name;
-  assert.equal(script(group.env.production.durable_objects.bindings, "ROUTER"), connectorName);
-  assert.equal(script(connector.durable_objects.bindings, "GROUP_AGENT"), groupName);
-  assert.equal(script(scheduler.env.production.durable_objects.bindings, "ROUTER"), connectorName);
-  assert.deepEqual(reports.env.production.services, [{ binding: "GROUP_REPORTS", service: groupName }]);
-  // Staging keeps pointing at staging.
-  assert.equal(script(group.durable_objects.bindings, "ROUTER"), connector.env.staging.name);
-  assert.equal(script(connector.env.staging.durable_objects.bindings, "GROUP_AGENT"), group.name);
-  assert.equal(script(scheduler.durable_objects.bindings, "ROUTER"), connector.env.staging.name);
-  assert.deepEqual(reports.services, [{ binding: "GROUP_REPORTS", service: group.name }]);
-  // #914: see_image reads the same media bucket the connector's /media writes, in each environment.
-  const media = (buckets: { binding: string; bucket_name: string }[]) => buckets.find(b => b.binding === "MEDIA_BUCKET")?.bucket_name;
-  assert.equal(media(group.env.production.r2_buckets), "qqbot-media");
-  assert.equal(media(group.env.production.r2_buckets), media(connector.r2_buckets));
-  assert.equal(media(group.r2_buckets), media(connector.env.staging.r2_buckets));
-  // #1034: the group Worker archives into the bucket the website Worker reads, in each environment.
-  const archive = (buckets: { binding: string; bucket_name: string }[] = []) => buckets.find(b => b.binding === "GROUP_FILE_BUCKET")?.bucket_name;
-  const gateway = wranglerConfig("gateway").config;
-  assert.equal(archive(group.env.production.r2_buckets), "qqbot-group-files");
-  assert.equal(archive(group.env.production.r2_buckets), archive(gateway.r2_buckets));
-  assert.equal(archive(group.r2_buckets), "qqbot-group-files-staging");
-  assert.equal(archive(group.r2_buckets), archive(gateway.env.staging.r2_buckets));
-  // The production D1 is the one the website already uses.
-  assert.deepEqual(wranglerConfig("gateway").config.d1_databases.map(({ migrations_dir, ...db }: any) => db), [PRODUCTION_DB]);
-  assert.deepEqual(scheduler.env.production.d1_databases, [PRODUCTION_DB]);
 });
 
 // ---------------------------------------------------------------- #892: the group Worker's member tools

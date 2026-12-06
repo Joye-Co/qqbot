@@ -354,10 +354,8 @@ test('admin topic titles are read for the current page ids only (#1085)', async 
   assert.equal(second.queries.some(query => String(query.args).includes(S(20)) || String(query.args).includes(S(21))), false);
 });
 
-test('admin-topics is migrated to always run in the Worker and stays out of EDGE_ROUTES (#1742)', () => {
-  const wrangler = JSON.parse(fs.readFileSync('gateway/wrangler.example.jsonc', 'utf8').replace(/^\s*\/\/.*$/gm, ''));
-  assert.equal(String(wrangler.env.staging.vars.EDGE_ROUTES).split(',').includes('admin-topics'), false);
-  assert.equal(wrangler.vars?.EDGE_ROUTES, undefined);
-  assert.equal(wrangler.vars?.ROUTE_ADMIN_TOPICS, undefined);
-  assert.equal(wrangler.env.staging.vars.ROUTE_ADMIN_TOPICS, undefined);
+test('admin-topics is migrated to always run in the Worker and stays out of EDGE_ROUTES (#1742)', async () => {
+  const { routeMode } = await import('../gateway/worker/route-table.js');
+  assert.equal(routeMode({}, 'admin-topics'), 'worker');
+  assert.equal(routeMode({ EDGE_ROUTES: '' }, 'admin-topics'), 'worker');
 });

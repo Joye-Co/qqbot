@@ -185,11 +185,3 @@ test("media route fails closed and does not wake the router", async () => {
   assert.equal(badHash.status, 400);
   assert.equal(bucket.objects.size, 0);
 });
-
-test("wrangler declares the media bucket in production and staging, each its own (#914)", () => {
-  const raw = fs.readFileSync(new URL("../wrangler.example.jsonc", import.meta.url), "utf8");
-  const config = JSON.parse(raw.replace(/^\s*\/\/.*$/gm, ""));
-  assert.deepEqual(config.r2_buckets, [{ binding: "MEDIA_BUCKET", bucket_name: "qqbot-media" }]);
-  assert.deepEqual(config.env.staging.r2_buckets, [{ binding: "MEDIA_BUCKET", bucket_name: "qqbot-media-staging" }]);
-  assert.doesNotMatch(raw, /r2\.dev/);
-});

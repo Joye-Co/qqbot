@@ -5,14 +5,13 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { WRANGLER_TARGETS } from './render-wrangler.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const FORBIDDEN_CONFIG_RE = /(?:^|\/)(?:config(?:\.local|\.override)?\.json|\.env(?:\.(?!example$|sample$|template$)[^/]+)?)$/;
 const FORBIDDEN_DEPLOY_ENV_RE = /(?:^|\/)deploy\/(?:vps|langfuse)\/(?!.*\.(?:example|sample|template)\.env$).+\.env$/;
 const FORBIDDEN_REAL_CADDY_RE = /(?:^|\/)deploy\/vps\/Caddyfile\.vps$/;
-const FORBIDDEN_WRANGLER_RE = /(?:^|\/)wrangler(?:\.(?!(?:example|sample|template)\.jsonc$)[^/]+)?\.jsonc$/;
+const FORBIDDEN_WRANGLER_RE = /(?:^|\/)wrangler(?:\.[^/]+)?\.jsonc$/;
 const FORBIDDEN_WRANGLER_CACHE_RE = /(?:^|\/)\.wrangler\//;
 
 function git(args, cwd, extra = {}) {
@@ -58,8 +57,8 @@ function findForbiddenPaths(paths) {
   return bad;
 }
 
-/** Verifies single-commit structure, branch refs, zero real configs, example templates, and tracked parity. */
-export function verifyExportedTree(outDir, { requireWranglerExamples = true, expectedPaths = null } = {}) {
+/** Verifies single-commit structure, branch refs, zero real configs, and tracked parity. */
+export function verifyExportedTree(outDir, { expectedPaths = null } = {}) {
   const count = Number(git(['rev-list', '--count', 'HEAD'], outDir).trim());
   if (count !== 1) {
     throw new Error(`Expected exactly 1 commit in exported repo, got ${count}`);
@@ -80,14 +79,6 @@ export function verifyExportedTree(outDir, { requireWranglerExamples = true, exp
     const missing = expectedPaths.filter(filePath => !trackedSet.has(filePath));
     if (missing.length) {
       throw new Error(`Exported tree missing force-tracked files:\n${missing.join('\n')}`);
-    }
-  }
-  if (requireWranglerExamples) {
-    for (const target of WRANGLER_TARGETS) {
-      const example = `${target}/wrangler.example.jsonc`;
-      if (!trackedSet.has(example)) {
-        throw new Error(`Exported tree missing required template: ${example}`);
-      }
     }
   }
   return { commitCount: count, sha: mainSha, trackedCount: tracked.length };
@@ -157,7 +148,6 @@ export async function exportCleanRepo({
   checkPrivacy = true,
   checkHygiene = true,
   checkGitleaks = true,
-  requireWranglerExamples = true,
 } = {}) {
   if (!outDir) throw new Error('Missing required --out <dir>');
   const realSource = fs.realpathSync(sourceDir);
@@ -174,14 +164,6 @@ export async function exportCleanRepo({
   const badSource = findForbiddenPaths(refPaths);
   if (badSource.length) {
     throw new Error(`Source ref ${ref} contains forbidden tracked files:\n${badSource.join('\n')}`);
-  }
-  if (requireWranglerExamples) {
-    const refSet = new Set(refPaths);
-    for (const target of WRANGLER_TARGETS) {
-      if (!refSet.has(`${target}/wrangler.example.jsonc`)) {
-        throw new Error(`Source ref ${ref} missing required template: ${target}/wrangler.example.jsonc`);
-      }
-    }
   }
 
   if (!apply) {
@@ -226,7 +208,7 @@ export async function exportCleanRepo({
   git(['commit', '-m', message], realOut, { stdio: 'ignore' });
   git(['branch', 'production'], realOut);
 
-  const treeCheck = verifyExportedTree(realOut, { requireWranglerExamples, expectedPaths: refPaths });
+  const treeCheck = verifyExportedTree(realOut, { expectedPaths: refPaths });
   const privacy = checkPrivacy ? await auditPrivacy(realOut, { strict, denylistFile }) : { legacyAuditCount: 0 };
   if (checkHygiene) {
     execFileSync(process.execPath, ['scripts/ci/check-hygiene.mjs'], {

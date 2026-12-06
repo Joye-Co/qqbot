@@ -45,7 +45,7 @@ export interface AppServerConfig {
   log?: (event: string, data: Record<string, unknown>) => void;
 }
 
-const GROUP_AGENT_CRONS = [
+export const GROUP_AGENT_CRONS = [
   '* * * * *',
   ...Object.keys(CONTENT_CRONS),
   WORKSPACE_CRON,

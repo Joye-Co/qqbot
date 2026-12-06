@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { GROUP_AGENT_CRONS } from "../src/server/qqbot-app.js";
 
 const { d1Sql } = await import("../src/db/sql.js");
 const { fakeD1 } = await import("./fake-d1.js");
@@ -299,7 +300,7 @@ test("entries: three failures in a row skip the oldest source only", async () =>
 
 // ---------------------------------------------------------------- the Worker
 
-test("worker: jobs are off unless named, groups are CLOUD_GROUPS within DASHBOARD_GROUPS, crons match wrangler", async () => {
+test("worker: jobs are off unless named, groups are CLOUD_GROUPS within DASHBOARD_GROUPS, crons match runtime schedule", async () => {
   assert.deepEqual([...contentJobs({ CLOUD_CONTENT: " knowledge, Entries ,on" } as any)].sort(), ["entries", "knowledge"]);
   assert.equal(contentJobs({} as any).size, 0);
   assert.deepEqual(contentGroups({ CLOUD_GROUPS: `${CLOUD},${OTHER}`, DASHBOARD_GROUPS: `${CLOUD}` } as any), [CLOUD]);
@@ -307,8 +308,7 @@ test("worker: jobs are off unless named, groups are CLOUD_GROUPS within DASHBOAR
   const env = { get DB() { touched = true; return undefined; } } as any;
   assert.equal(await runContentJob("knowledge", env), undefined);
   assert.equal(touched, false, "an unnamed job does not even look for D1");
-  const wrangler = fs.readFileSync("group-agent/wrangler.example.jsonc", "utf8");
-  const crons = JSON.parse(/"crons":\s*(\[[^\]]*\])/.exec(wrangler)![1]) as string[];
+  const crons = [...GROUP_AGENT_CRONS];
   assert.deepEqual(crons.filter(c => c !== "* * * * *" && c !== WORKSPACE_CRON && c !== SEAL_CRON && c !== DAILY_STATS_CRON && c !== PROFILE_CRON && c !== DREAM_CRON && c !== CONTRIBUTOR_STATS_CRON).sort(), Object.keys(CONTENT_CRONS).sort());
   // Each cron runs its own job. The every-minute cron also checks an open mention (#1019) and the answer delivery failure rate (#1463) and is the one that looks for D1.
   const waited: Promise<unknown>[] = [];

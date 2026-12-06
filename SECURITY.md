@@ -26,11 +26,11 @@ Include a clear description of the issue, affected component/commit, reproductio
 
 ### 3. Opt-In External Alerting (Disabled by Default)
 
-- **`telegram-report` / `ALERT_TELEGRAM`** (`src/dashboard/telegram-report.ts`, `reports/`, `monitor/`): Disabled by default (`TELEGRAM_ALERTS=off` and `ALERT_TELEGRAM` unset). Only sends alerts when explicitly enabled with `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Do not enable unredacted alert forwarding to shared or untrusted chats.
+- **`telegram-report` / `ALERT_TELEGRAM`** (`src/dashboard/telegram-report.ts`, `reports/`): Disabled by default (`TELEGRAM_ALERTS=off` and `ALERT_TELEGRAM` unset). Only sends alerts when explicitly enabled with `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Do not enable unredacted alert forwarding to shared or untrusted chats.
 
 ### 4. Secrets, Configs, and Repository Hygiene
 
-- **Never commit secrets or real configs**: `config.json`, `config.local.json`, `config.override.json`, `.env`, `deploy/vps/*.env`, `deploy/langfuse/.env`, `.wrangler/`, `<worker>/wrangler.jsonc`, `*.sqlite`, and `~/.config/qqbot/*` must never be committed to Git. Always start from `config.example.json`, `deploy/vps/env.example`, `deploy/vps/Caddyfile.example`, and `<worker>/wrangler.example.jsonc`, and set strict file permissions (`0700` dirs, `0600`/`0640` credential files).
+- **Never commit secrets or real configs**: `config.json`, `config.local.json`, `config.override.json`, `.env`, `deploy/vps/*.env`, `deploy/langfuse/.env`, `deploy/vps/Caddyfile.vps`, `*.sqlite`, and `~/.config/qqbot/*` must never be committed to Git. Always start from `config.example.json`, `deploy/vps/env.example`, and `deploy/vps/Caddyfile.example`, and set strict file permissions (`0700` dirs, `0600`/`0640` credential files).
 - **Never expose real QQ numbers, group IDs, emails, domains, or private paths** in issues, PRs, screenshots, or docs.
 - **Pre-publish checks**: Run `pnpm ci:hygiene`, `node scripts/ci/oss-privacy-check.mjs --strict`, and `gitleaks dir --no-banner --redact .` before publishing or pushing public branches.
 - **CI runners**: Never expose self-hosted runners to untrusted public fork pull requests; public repositories should run CI on ephemeral hosted runners (`ubuntu-24.04`).

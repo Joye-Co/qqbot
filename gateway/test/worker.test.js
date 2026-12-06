@@ -172,80 +172,6 @@ test("response headers: security headers everywhere; revalidate HTML, immutable 
   }
 });
 
-test("wrangler config keeps secrets and domains out of the repository", () => {
-  const raw = fs.readFileSync(new URL("../wrangler.example.jsonc", import.meta.url), "utf8");
-  const config = JSON.parse(raw.replace(/^\s*\/\/.*$/gm, ""));
-  assert.equal(config.keep_vars, true);
-  assert.equal(config.assets.run_worker_first, true);
-  assert.equal(config.assets.directory, "./public");
-  for (const key of ["vars", "routes", "route"]) assert.equal(key in config, false, key);
-  assert.doesNotMatch(raw, /GATEWAY_KEY\s*[:=]|joyehuang|jiajia/);
-  // staging (#282, #1742): noindex, and only feature/canary route groups in EDGE_ROUTES.
-  const staging = config.env.staging;
-  assert.equal(staging.name, "qqbot-dashboard-staging");
-  assert.notEqual(staging.name, config.name);
-  assert.deepEqual(staging.vars, {
-    ROBOTS_NOINDEX: "1",
-    ENVIRONMENT: "staging",
-    EDGE_ROUTES: [
-      "public-discussions",
-      "public-weekly",
-      "admin-weekly-picks",
-      "admin-weekly-publish",
-    ].join(","),
-    MEMBER_PROFILES: "on",
-    MCP_ENABLED: "1",
-    COPILOTKIT_AT_EDGE: "1",
-  });
-  assert.equal(Object.keys(staging.vars).some((key) => key.startsWith("ROUTE_")), false);
-  // #1391: the CopilotKit runtime is on by default in staging only; production turns it on in the console.
-  assert.equal(config.vars?.COPILOTKIT_AT_EDGE, undefined);
-  // #1035: the subscription mail's cron in both; its switch stays in the console (keep_vars), so a rollback survives.
-  assert.deepEqual(config.triggers, { crons: ["*/10 * * * *"] });
-  assert.deepEqual(staging.triggers, { crons: ["*/10 * * * *"] });
-  assert.doesNotMatch(raw, /"SUBSCRIPTION_MAIL/);
-  for (const key of ["routes", "route", "assets", "keep_vars"]) assert.equal(key in staging, false, key);
-  // #324: one D1 database and one limiter namespace each; staging never shares production's.
-  const [prodDb] = config.d1_databases, [stagingDb] = staging.d1_databases;
-  assert.deepEqual([prodDb.binding, stagingDb.binding], ["DB", "DB"]);
-  assert.notEqual(prodDb.database_id, stagingDb.database_id);
-  assert.equal(prodDb.migrations_dir, "migrations");
-  assert.notEqual(config.ratelimits[0].namespace_id, staging.ratelimits[0].namespace_id);
-  assert.deepEqual(config.ratelimits.map(item => item.name), ["AUTH_LIMIT", "SEARCH_LIMIT", "MCP_LIMIT"]);
-  assert.deepEqual(staging.ratelimits.map(item => item.name), ["AUTH_LIMIT", "SEARCH_LIMIT", "MCP_LIMIT"]);
-  // #1186: anonymous MCP calls per client per minute; each environment counts in its own namespace.
-  assert.deepEqual(config.ratelimits[2].simple, { limit: 60, period: 60 });
-  assert.deepEqual(staging.ratelimits[2].simple, { limit: 60, period: 60 });
-  assert.equal(new Set([...config.ratelimits, ...staging.ratelimits].map(item => item.namespace_id)).size, 6);
-  assert.equal(config.ratelimits[1].simple.limit, 30);
-  assert.equal(staging.ratelimits[1].simple.limit, 30);
-  assert.equal(config.ratelimits[1].simple.period, 60);
-  assert.notEqual(config.ratelimits[1].namespace_id, staging.ratelimits[1].namespace_id);
-  assert.notEqual(config.ratelimits[0].namespace_id, config.ratelimits[1].namespace_id);
-  assert.notEqual(staging.ratelimits[0].namespace_id, staging.ratelimits[1].namespace_id);
-  // #537 / #541 / #735: production binds the support bucket, the web turn log, and the session bucket the
-  // workspace group reads (#856; the production group Worker writes the same qqbot-sessions), and the
-  // group-file archive (#915, #331). This file does not create a bucket.
-  assert.deepEqual(config.r2_buckets, [
-    { binding: "SUPPORT_BUCKET", bucket_name: "qqbot-feedback" },
-    { binding: "AGENT_LOG_BUCKET", bucket_name: "qqbot-agent-logs" },
-    { binding: "SESSION_BUCKET", bucket_name: "qqbot-sessions" },
-    { binding: "GROUP_FILE_BUCKET", bucket_name: "qqbot-group-files" },
-  ]);
-  // Production never points at a staging bucket, and no bucket is shared between the two.
-  for (const bucket of config.r2_buckets) assert.doesNotMatch(bucket.bucket_name, /staging/, bucket.binding);
-  const stagingBuckets = new Set(staging.r2_buckets.map((bucket) => bucket.bucket_name));
-  for (const bucket of config.r2_buckets) assert.equal(stagingBuckets.has(bucket.bucket_name), false, bucket.bucket_name);
-  assert.deepEqual(staging.r2_buckets, [
-    { binding: "SUPPORT_BUCKET", bucket_name: "qqbot-feedback-staging" },
-    { binding: "SESSION_BUCKET", bucket_name: "qqbot-sessions-staging" },
-    { binding: "GROUP_FILE_BUCKET", bucket_name: "qqbot-group-files-staging" },
-    { binding: "AGENT_LOG_BUCKET", bucket_name: "qqbot-agent-logs-staging" },
-  ]);
-  assert.doesNotMatch(raw, /r2\.dev/);
-  assert.doesNotMatch(JSON.stringify(config), /GATEWAY_KEY|UPSTREAM_ORIGIN|PUBLIC_READ_ORIGIN|TUNNEL_OFFLINE|ACCOUNTS_AT_EDGE|ACCOUNT_SECRET|ACCOUNTS_SQL_KEY|MAIL_TOKEN|GROUP_FILES_SQL_KEY|GROUP_FILES_R2_KEY|WEB_AGENT_AT_EDGE|WEB_AGENT_SQL_KEY|AI_GATEWAY_TOKEN/);
-});
-
 test("public search is limited once per request before dispatch (#684)", async () => {
   let calls = 0;
   const dispatch = async () => {
@@ -276,30 +202,6 @@ test("public search is limited once per request before dispatch (#684)", async (
   assert.equal(open.status, 200, "missing SEARCH_LIMIT still dispatches");
   assert.equal(calls, 32);
   assert.equal(n, 31, "a request without the binding does not touch this counter");
-});
-
-test("gateway wrangler keeps workers.dev and preview URLs off (#602)", () => {
-  const raw = fs.readFileSync(new URL("../wrangler.example.jsonc", import.meta.url), "utf8");
-  const config = JSON.parse(raw.replace(/^\s*\/\/.*$/gm, ""));
-  // Top level is the production deploy. Named envs inherit these two fields.
-  assert.equal(config.workers_dev, false);
-  assert.equal(config.preview_urls, false);
-  for (const envConfig of Object.values(config.env ?? {})) {
-    assert.equal(envConfig.workers_dev ?? config.workers_dev, false);
-    assert.equal(envConfig.preview_urls ?? config.preview_urls, false);
-  }
-});
-
-test("run-now buttons (#851): each deploy binds its own group Worker, and the switch stays in the dashboard", () => {
-  const parse = (raw) => JSON.parse(raw.replace(/^\s*\/\/.*$/gm, ""));
-  const config = parse(fs.readFileSync(new URL("../wrangler.example.jsonc", import.meta.url), "utf8"));
-  const group = parse(fs.readFileSync(new URL("../../group-agent/wrangler.example.jsonc", import.meta.url), "utf8"));
-  assert.deepEqual(config.services, [{ binding: "GROUP_JOBS", service: group.env.production.name }]);
-  assert.deepEqual(config.env.staging.services, [{ binding: "GROUP_JOBS", service: group.name }]);
-  assert.equal(config.env.staging.vars.ENVIRONMENT, "staging");
-  assert.notEqual(config.vars?.ENVIRONMENT, "staging");
-  // keep_vars keeps the console rollback value ("0"); a value written here would undo it at the next deploy.
-  for (const vars of [config.vars, config.env.staging.vars]) assert.equal("ADMIN_JOBS_AT_EDGE" in (vars ?? {}), false);
 });
 
 test("staging noindex: every response is marked and robots.txt blocks everything; production marks only the API", async () => {

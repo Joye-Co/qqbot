@@ -255,18 +255,3 @@ test("worker queue(): retried without DB; with DB but no baseline nothing is fet
   } finally { console.log = original; }
   assert.deepEqual(acts, []);
 });
-
-// #1032: production gets the same chain as staging. The Queue each content-webhook environment produces into is the
-// one the group Worker of that environment consumes, with the same parameters.
-test("wrangler (#1032): each environment's group Worker consumes the Queue its content-webhook Worker produces into", () => {
-  const read = (file: string) => JSON.parse(fs.readFileSync(file, "utf8").replace(/^\s*\/\/.*$/gm, ""));
-  const group = read("group-agent/wrangler.example.jsonc");
-  const hook = read("content-webhook/wrangler.example.jsonc");
-  const consumer = (queue: string) => ({ queue, max_batch_size: 1, max_concurrency: 1, max_retries: 20 });
-  assert.deepEqual(group.queues, { consumers: [consumer("qqbot-content-webhook-staging")] });
-  assert.deepEqual(group.env.production.queues, { consumers: [consumer("qqbot-content-webhook")] });
-  assert.deepEqual(hook.queues.producers, [{ binding: "CONTENT_EVENTS", queue: group.queues.consumers[0].queue }]);
-  assert.deepEqual(hook.env.production.queues.producers, [{ binding: "CONTENT_EVENTS", queue: group.env.production.queues.consumers[0].queue }]);
-  assert.equal(hook.env.production.name, "qqbot-content-webhook");
-  assert.equal(hook.env.production.vars.ENVIRONMENT, "production");
-});

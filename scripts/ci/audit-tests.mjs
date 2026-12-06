@@ -15,7 +15,7 @@ import { KNOWN_FAILING } from './run-suites.mjs';
 const CODE_EXT = /\.(?:[cm]?[jt]sx?|py)$/;
 const SUBPROCESS_CALL = /\b(?:spawn|spawnSync|execFile|execFileSync|fork)\s*\(/;
 const TEMPORARY_TAG = /\/\/\s*@temporary:\s*(.+)/g;
-const REF_PATH = /\b(?:scripts|src|gateway|connector|monitor|scheduler|reports|content-webhook|dashboard-ui\/src)\/[A-Za-z0-9_./-]+\.[A-Za-z0-9]+\b/g;
+const REF_PATH = /\b(?:scripts|src|gateway|connector|scheduler|reports|content-webhook|dashboard-ui\/src)\/[A-Za-z0-9_./-]+\.[A-Za-z0-9]+\b/g;
 
 function countLines(text) {
   if (!text) return 0;
@@ -86,7 +86,6 @@ export function analyzeTestSuite({ repoRoot = process.cwd(), trackedFiles } = {}
   const uiTest = bucket('dashboard-ui/test/');
   const gatewayTest = bucket('gateway/test/');
   const connectorTest = bucket('connector/test/');
-  const monitorTest = bucket('monitor/test/');
   const schedulerTest = bucket('scheduler/test/');
   const reportsTest = bucket('reports/test/');
   const contentWebhookTest = bucket('content-webhook/test/');
@@ -151,8 +150,6 @@ export function analyzeTestSuite({ repoRoot = process.cwd(), trackedFiles } = {}
         gatewayTestLines: gatewayTest.lines,
         connectorTestFiles: connectorTest.files,
         connectorTestLines: connectorTest.lines,
-        monitorTestFiles: monitorTest.files,
-        monitorTestLines: monitorTest.lines,
         schedulerTestFiles: schedulerTest.files,
         schedulerTestLines: schedulerTest.lines,
         reportsTestFiles: reportsTest.files,
@@ -197,7 +194,7 @@ export function formatAuditReport(report) {
     '## 1. Volume & Test-to-Source Ratio',
     `- root: ${root.testFiles} test files (${root.testLines} lines) vs ${root.srcFiles} src files (${root.srcLines} lines) — ratio ${pct(root.testToSrcRatio)}`,
     `- dashboard-ui: ${dashboardUi.testFiles} test files (${dashboardUi.testLines} lines) vs ${dashboardUi.srcFiles} src files (${dashboardUi.srcLines} lines) — ratio ${pct(dashboardUi.testToSrcRatio)}`,
-    `- workers: gateway ${workers.gatewayTestFiles} (${workers.gatewayTestLines}L), connector ${workers.connectorTestFiles} (${workers.connectorTestLines}L), monitor ${workers.monitorTestFiles} (${workers.monitorTestLines}L), scheduler ${workers.schedulerTestFiles} (${workers.schedulerTestLines}L), reports ${workers.reportsTestFiles} (${workers.reportsTestLines}L), content-webhook ${workers.contentWebhookTestFiles} (${workers.contentWebhookTestLines}L)`,
+    `- workers: gateway ${workers.gatewayTestFiles} (${workers.gatewayTestLines}L), connector ${workers.connectorTestFiles} (${workers.connectorTestLines}L), scheduler ${workers.schedulerTestFiles} (${workers.schedulerTestLines}L), reports ${workers.reportsTestFiles} (${workers.reportsTestLines}L), content-webhook ${workers.contentWebhookTestFiles} (${workers.contentWebhookTestLines}L)`,
     '',
     '## 2. Allowlist & Known-Failing Debt',
     `- LEGACY_SRC_READ_FILES: ${report.allowlists.legacySrcReadFiles.total} (dashboard-ui: ${report.allowlists.legacySrcReadFiles.dashboardUi}, root: ${report.allowlists.legacySrcReadFiles.root}, stale: ${report.allowlists.legacySrcReadFiles.stale.length})`,

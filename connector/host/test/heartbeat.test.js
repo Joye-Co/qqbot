@@ -13,7 +13,7 @@ import {
   startHeartbeat,
 } from "../heartbeat.js";
 import { startRelay } from "../index.js";
-import { parseHeartbeat } from "../../../monitor/lib/heartbeat.js";
+import { parseHeartbeat } from "../../lib/heartbeat.js";
 
 const KEY = "k".repeat(43);
 

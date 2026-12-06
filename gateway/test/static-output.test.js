@@ -46,8 +46,6 @@ test('the CSP stays strict', async () => {
   assertNoNewWildcard(csp);
   assert.doesNotMatch(csp, /nonce-|unsafe-eval/);
   assert.deepEqual(HEADER_RULES.at(-1).headers, [['Cache-Control', 'no-store'], ['X-Robots-Tag', 'noindex']]);
-  const wrangler = fs.readFileSync(new URL('../wrangler.example.jsonc', import.meta.url), 'utf8');
-  assert.doesNotMatch(wrangler, /Content-Security-Policy|script-src|font-src|connect-src/);
   const assets = { fetch: async () => new Response('<html></html>', { status: 200, headers: { 'content-security-policy': "default-src 'self'; font-src 'self'" } }) };
   const baseEnv = { GATEWAY_KEY: 'k', UPSTREAM_ORIGIN: 'https://origin.example', ALLOWED_HOSTS: 'qq.example', ASSETS: assets };
   for (const extra of [{}, { ENVIRONMENT: 'staging', ROBOTS_NOINDEX: '1' }]) {

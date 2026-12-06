@@ -58,7 +58,7 @@ This repository follows a **zero-docs** policy—no separate prose docs director
 - **App configuration**: Copy [`config.example.json`](config.example.json) to `config.json` for local development (never commit real secrets or IDs).
 - **Primary Linux VPS setup**: Start from [`deploy/vps/env.example`](deploy/vps/env.example), [`deploy/vps/Caddyfile.example`](deploy/vps/Caddyfile.example), [`deploy/vps/qqbot-app@.service`](deploy/vps/qqbot-app@.service), [`deploy/vps/qqbot-connector@.service`](deploy/vps/qqbot-connector@.service), and [`deploy/vps/qqbot-vps-deploy.sh`](deploy/vps/qqbot-vps-deploy.sh).
 - **QQ protocol relay**: Run [`connector/host/`](connector/host/) alongside NapCat over a single outbound WebSocket—no public inbound port required on the QQ host.
-- **Optional add-ons**: Networkless gVisor HTML-to-PNG card sandbox in [`deploy/sandbox/`](deploy/sandbox/), loopback Langfuse observability in [`deploy/langfuse/`](deploy/langfuse/), and Cloudflare Workers compatibility templates in `<worker>/wrangler.example.jsonc`.
+- **Optional add-ons**: Networkless gVisor HTML-to-PNG card sandbox in [`deploy/sandbox/`](deploy/sandbox/) and loopback Langfuse observability in [`deploy/langfuse/`](deploy/langfuse/).
 - **Operational guardrails**: See [`.agents/skills/vps-ops/SKILL.md`](.agents/skills/vps-ops/SKILL.md) and [`.agents/skills/release-ops/SKILL.md`](.agents/skills/release-ops/SKILL.md).
 
 ## Community & Author

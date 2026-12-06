@@ -58,7 +58,7 @@ node dashboard-ui/test/mock-api-server.mjs \
 - **应用配置模板**：复制 [`config.example.json`](config.example.json) 为 `config.json` 填入本地测试配置（切勿提交任何真实密钥或 ID）。
 - **Linux VPS 主路径**：使用 [`deploy/vps/env.example`](deploy/vps/env.example)、[`deploy/vps/Caddyfile.example`](deploy/vps/Caddyfile.example)、[`deploy/vps/qqbot-app@.service`](deploy/vps/qqbot-app@.service) 与 [`deploy/vps/qqbot-connector@.service`](deploy/vps/qqbot-connector@.service) 配合 [`deploy/vps/qqbot-vps-deploy.sh`](deploy/vps/qqbot-vps-deploy.sh) 部署。
 - **QQ 接入端转发**：在运行 NapCat 的主机上使用 [`connector/host/`](connector/host/) 经单一出站 WebSocket 连接服务端，无需公网入站端口。
-- **可选增强组件**：无网只读 HTML-to-PNG 卡片沙箱见 [`deploy/sandbox/`](deploy/sandbox/)；本地回环 Langfuse 观测见 [`deploy/langfuse/`](deploy/langfuse/)；兼容 Cloudflare Workers 部署模板见各子目录 `wrangler.example.jsonc`。
+- **可选增强组件**：无网只读 HTML-to-PNG 卡片沙箱见 [`deploy/sandbox/`](deploy/sandbox/)；本地回环 Langfuse 观测见 [`deploy/langfuse/`](deploy/langfuse/)。
 - **线上运维红线**：见 [`.agents/skills/vps-ops/SKILL.md`](.agents/skills/vps-ops/SKILL.md) 与 [`.agents/skills/release-ops/SKILL.md`](.agents/skills/release-ops/SKILL.md)。
 
 ## 交流群与作者

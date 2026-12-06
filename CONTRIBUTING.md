@@ -38,7 +38,7 @@ pnpm --dir dashboard-ui test && pnpm --dir dashboard-ui build
 
 ## 隐私与安全脱敏（必守）
 
-- 禁止提交真实 `config.json`、`deploy/vps/*.env`、`<worker>/wrangler.jsonc`、`.wrangler/` 缓存或任何凭据。
+- 禁止提交真实 `config.json`、`deploy/vps/*.env`、`deploy/vps/Caddyfile.vps`、`*.sqlite` 或任何凭据。
 - Issue、PR、测试、日志截图与说明文字中，严禁出现真实群号、QQ 号、邮箱、密钥、个人路径或内部域名（由 `scripts/ci/oss-privacy-check.mjs` 与 `.gitleaks.toml` 检查）。
 - 发现安全漏洞请勿公开提 Issue，请通过 [SECURITY.md](SECURITY.md) 与 [GitHub Security Advisories](https://github.com/Joye-Co/qqbot/security/advisories/new) 私密报告。
 - 社区协作准则见 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。

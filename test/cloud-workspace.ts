@@ -15,6 +15,7 @@ const { d1Sql } = await import('../src/db/sql.js');
 const { cloudIndexKey, qqDigest, mergeMemberIndexes } = await import('../src/accounts/workspace-index.js');
 const { runCloudWorkspace, WORKSPACE_SQL, BACKFILL_DAYS } = await import('../src/accounts/cloud-workspace.js');
 const { runWorkspaceJob, WORKSPACE_CRON } = await import('../src/group-agent/workspace-job.js');
+const { GROUP_AGENT_CRONS } = await import('../src/server/qqbot-app.js');
 const { clearRawCache } = await import('../src/dashboard/cloud-projection.js');
 const { messageIdAsync, storeDayOf } = await import('../src/dashboard/message-rules.js');
 const { GroupIngest } = await import('../src/group-agent/ingest.js');
@@ -272,8 +273,7 @@ test('the job runs only when CLOUD_CONTENT names workspace, on its own cron', as
   await groupWorker.scheduled({ cron: WORKSPACE_CRON }, env, { waitUntil: p => waited.push(p) });
   assert.equal(waited.length, 1);
   assert.equal(((await waited[0]) as any).status, 'built');
-  const wrangler = fs.readFileSync('group-agent/wrangler.example.jsonc', 'utf8');
-  assert.match(wrangler, new RegExp(`"${WORKSPACE_CRON.replace(/\*/g, '\\*')}"`));
+  assert.ok(GROUP_AGENT_CRONS.includes(WORKSPACE_CRON));
 });
 
 // ---------------------------------------------------------------- query plans

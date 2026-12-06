@@ -175,9 +175,6 @@ jobs:
       - name: Gateway proxy, static output and build-skip tests
         working-directory: gateway
         run: node --test --test-concurrency=4 test/*.test.js
-      - name: Monitor Worker tests (#319)
-        working-directory: monitor
-        run: node --test test/*.test.js
       - name: Connector Worker tests (#328)
         working-directory: connector
         run: node --test test/*.test.js
@@ -187,19 +184,14 @@ jobs:
       - name: Report Workflow tests (#332)
         working-directory: reports
         run: node --test test/*.test.js
-      - name: D1 migrations apply on wrangler's local D1 (#324)
+      - name: SQLite migrations apply cleanly (#324)
         working-directory: gateway
         run: node scripts/check-d1-migrations.mjs
       - name: Scheduler cron and alarm tests (#333)
         run: node --test scheduler/test/*.test.js
-      # Workers Builds installs only gateway/ (#677). Do not pnpm-install the repo root here.
-      - name: Gateway bundle with only gateway dependencies (#677)
+      - name: MCP over Node 24 loopback HTTP (#1186)
         working-directory: gateway
-        run: node scripts/check-worker-bundle.mjs
-      # Runs after the bundle check, which installs gateway/node_modules that the Worker's aliases point to.
-      - name: MCP on local workerd (#1186)
+        run: node scripts/check-mcp-http.mjs
+      - name: CopilotKit runtime over Node 24 loopback HTTP (#1391)
         working-directory: gateway
-        run: node scripts/check-mcp-workerd.mjs
-      - name: CopilotKit runtime on local workerd (#1391)
-        working-directory: gateway
-        run: node scripts/check-copilotkit-workerd.mjs
+        run: node scripts/check-copilotkit-http.mjs

@@ -1,7 +1,7 @@
 // #880: Markdown / PDF attachments in a cloud group, with the bot's rules. Synthetic ids, names and text only.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -10,6 +10,7 @@ import { createFauxCore, fauxAssistantMessage, fauxText, fauxToolCall } from "@e
 import { nodeSql } from "../src/db/sql.js";
 import { CloudDocumentStore, CloudDocuments, uploadsFromEvent, type ActFn, type CloudDocumentDeps } from "../src/group-agent/documents.js";
 import { extractPdfPages, type PdfJs } from "../src/group-agent/pdf-text.js";
+import { workerPdfParser } from "../src/group-agent/pdf-runtime.js";
 import { GroupAgent } from "../src/group-agent/object.js";
 import { MemoryGroupSessionStore } from "../src/group-agent/session-store.js";
 import { DOCUMENT_RULES, EXIT_DOCUMENT_REPLY, documentTurn } from "../src/documents-shared.js";
@@ -47,10 +48,10 @@ test("#880: the Worker's PDF text supports Chinese CMaps and errors use the revi
   await assert.rejects(extractPdfPages(new TextEncoder().encode("%PDF-1.4 broken"), pdfjs, fsCmap), /PDF 损坏或无法解析/);
 });
 
-test("#880: pdf-cmaps.ts bundles exactly the CMaps pdf.js ships", () => {
-  const listed = [...readFileSync("src/group-agent/pdf-cmaps.ts", "utf8").matchAll(/from "pdfjs-dist\/cmaps\/([^"]+)"/g)].map(m => m[1]).sort();
-  const shipped = readdirSync(path.join(pdfjsRoot, "cmaps")).filter(n => n.endsWith(".bcmap")).sort();
-  assert.deepEqual(listed, shipped, "regenerate src/group-agent/pdf-cmaps.ts after a pdf.js upgrade");
+test("#880: workerPdfParser reads pdfjs-dist CMaps directly from disk", async () => {
+  const parsePdf = await workerPdfParser();
+  assert.deepEqual(await parsePdf(pdfFixture(["hello page one", "second page text"])), ["hello page one", "second page text"]);
+  assert.deepEqual(await parsePdf(cjkPdfFixture("中文测试内容")), ["中文测试内容"]);
 });
 
 // ---------------------------------------------------------------- uploads

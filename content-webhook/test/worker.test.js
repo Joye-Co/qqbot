@@ -89,30 +89,3 @@ test('#1032: the production Worker verifies and enqueues by the same rules', asy
   assert.equal(sent[0].opts.contentType, 'text');
   assert.equal(decodeQueueMessage(sent[0].body)?.deployment, 'dpl_prod');
 });
-
-test('wrangler config (#1032): top level is staging, env.production uses production names only; no route, data binding or secret', () => {
-  const text = fs.readFileSync(new URL('../wrangler.example.jsonc', import.meta.url), 'utf8');
-  const json = JSON.parse(text.replace(/^\s*\/\/.*$/gm, ''));
-  const { env, ...staging } = json;
-  assert.equal(staging.name, 'qqbot-content-webhook-staging');
-  assert.deepEqual(staging.vars, { ENVIRONMENT: 'staging' });
-  assert.deepEqual(staging.queues, { producers: [{ binding: 'CONTENT_EVENTS', queue: 'qqbot-content-webhook-staging' }] });
-  assert.deepEqual(Object.keys(env), ['production']);
-  // vars and queues are not inherited by wrangler environments, so production spells them out.
-  assert.deepEqual(env.production, {
-    name: 'qqbot-content-webhook',
-    vars: { ENVIRONMENT: 'production' },
-    queues: { producers: [{ binding: 'CONTENT_EVENTS', queue: 'qqbot-content-webhook' }] },
-  });
-  for (const config of [staging, env.production]) {
-    assert.equal(config.queues.consumers, undefined);
-    assert.equal(config.routes, undefined);
-    assert.equal(config.route, undefined);
-    assert.equal(config.d1_databases, undefined);
-    assert.equal(config.kv_namespaces, undefined);
-    assert.equal(config.r2_buckets, undefined);
-    assert.equal(config.services, undefined);
-  }
-  assert.equal(JSON.stringify(env.production).includes('staging'), false);
-  assert.equal(JSON.stringify(json).includes('VERCEL_WEBHOOK_SECRET'), false);
-});
