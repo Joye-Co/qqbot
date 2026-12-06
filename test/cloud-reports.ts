@@ -568,8 +568,39 @@ test("#944 operator recovery: a failed window with nothing sent reopens once, an
   const script = await import("../scripts/cloud-report-recover.js");
   assert.deepEqual(rows(db, script.stateSql(key)), [{ status: "failed", reason: "coverage_checkpoint_hold", has_report: 0, published: 0, updated_at: rows(db, "SELECT updated_at FROM cloud_report_runs")[0].updated_at, deliveries: 0 }]);
   assert.deepEqual(script.parseArgs(["--env", "staging", "--kind", "weekly", "--from", "2026-10-12", "--to", "2026-10-18"]), { env: "staging", kind: "weekly", from: "2026-10-12", to: "2026-10-18", apply: false, verified: false });
+  assert.deepEqual(script.parseArgs(["--env", "staging", "--db", "/tmp/test.sqlite", "--kind", "weekly", "--from", "2026-10-12", "--to", "2026-10-18"]), { env: "staging", db: "/tmp/test.sqlite", kind: "weekly", from: "2026-10-12", to: "2026-10-18", apply: false, verified: false });
   assert.throws(() => script.parseArgs(["--env", "prod", "--kind", "weekly", "--from", "2026-10-12", "--to", "2026-10-18"]));
   assert.throws(() => script.parseArgs(["--env", "staging", "--kind", "weekly", "--from", "2026-10-12", "--to", "2026-10-19"]), /invalid report window/);
+  // Direct local SQLite recovery reopens failed cloud_report_runs and clears kv_state report_workflow rows.
+  const tmpDir = fs.mkdtempSync(path.join(process.env.TMPDIR || "/tmp", "cloud-report-recover-"));
+  try {
+    const fileDbPath = path.join(tmpDir, "qqbot.sqlite");
+    const fileDb = new DatabaseSync(fileDbPath);
+    for (const file of fs.readdirSync("gateway/migrations").filter(f => f.endsWith(".sql")).sort()) {
+      fileDb.exec(fs.readFileSync(path.join("gateway/migrations", file), "utf8"));
+    }
+    fileDb.prepare("INSERT INTO cloud_report_runs (window_key, kind, from_day, to_day, group_id, status, reason, published, updated_at) VALUES (?, 'daily', ?, ?, ?, 'failed', 'coverage_checkpoint_hold', 0, ?)").run(key, DAY, DAY, PUBLIC, when);
+    fileDb.prepare("INSERT INTO kv_state (namespace, key, value, updated_at) VALUES ('report_workflow', ?, ?, ?)").run(`run:${key}`, JSON.stringify({ id: key, status: "errored" }), when);
+    fileDb.prepare("INSERT INTO kv_state (namespace, key, value, updated_at) VALUES ('report_workflow', ?, ?, ?)").run(`step:${key}:generate`, JSON.stringify({ done: true }), when);
+    fileDb.close();
+    const dry = script.recoverWindow(fileDbPath, { env: "staging", kind: "daily", from: DAY, to: DAY, apply: false, verified: false }, new Date(t));
+    assert.equal(dry.reopened, false);
+    assert.equal(dry.workflowStatus, "errored");
+    assert.throws(() => script.recoverWindow(fileDbPath, { env: "staging", kind: "daily", from: DAY, to: DAY, apply: true, verified: false }, new Date(t)), /--verified-no-delivery/);
+    const applied = script.recoverWindow(fileDbPath, { env: "staging", kind: "daily", from: DAY, to: DAY, apply: true, verified: true }, new Date(t));
+    assert.equal(applied.reopened, true);
+    assert.equal(applied.workflowCleared, 2);
+    assert.match(applied.trigger ?? "", /http:\/\/127\.0\.0\.1:4200\/internal\/reports\/trigger/);
+    const checkDb = new DatabaseSync(fileDbPath, { readOnly: true });
+    try {
+      assert.deepEqual(rows(checkDb, "SELECT status, reason FROM cloud_report_runs WHERE window_key = ?", key)[0], { status: "generating", reason: "operator_recovered" });
+      assert.equal(rows(checkDb, "SELECT key FROM kv_state WHERE namespace = 'report_workflow'").length, 0);
+    } finally {
+      checkDb.close();
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
   const apply = () => (db.prepare(recoverRunSql(key, when)).run() as { changes: number }).changes;
   db.prepare("UPDATE cloud_report_runs SET delivery_report_id = ?, delivery_id = 'd', delivery_payload_hash = ?, delivery_state = 'failed', delivery_attempts = 1, delivery_updated_at = 'x' WHERE window_key = ?").run("a".repeat(64), "b".repeat(64), key);
   assert.equal(apply(), 0, "any delivery state refuses");

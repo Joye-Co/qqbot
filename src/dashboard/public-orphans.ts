@@ -7,15 +7,35 @@
  * A message counts as gone when D1 has no dashboard_messages row with its id. Every row this removes names such an
  * id, so a row the job can still rebuild is never touched. Nothing here reads R2.
  *
- * The D1 side is two calls: `select` runs one read-only statement, `write` runs SQL text (wrangler --file, or
- * node:sqlite in tests). Statements carry literals, never placeholders: every literal is checked against a fixed
- * shape first, and reads contain no character a shell would read (the script passes them on a command line).
+ * The database side is two calls: `select` runs one read-only statement, `write` runs SQL text directly
+ * against local SQLite (`node:sqlite`, or in-memory SQLite in tests). Statements carry literals, never
+ * placeholders: every literal is checked against a fixed shape first.
  */
 import { createHash, randomUUID } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
 
 export interface OrphanD1 {
   select(sql: string): Promise<Record<string, unknown>[]>;
   write(sql: string): Promise<void>;
+}
+
+/** Local SQLite adapter for `OrphanD1`: reads directly and executes writes inside one atomic transaction. */
+export function sqliteOrphanDb(raw: DatabaseSync): OrphanD1 {
+  return {
+    async select(sql) {
+      return raw.prepare(sql).all().map(r => ({ ...r })) as Record<string, unknown>[];
+    },
+    async write(sql) {
+      raw.exec('BEGIN IMMEDIATE');
+      try {
+        raw.exec(sql);
+        raw.exec('COMMIT');
+      } catch (error) {
+        try { raw.exec('ROLLBACK'); } catch {}
+        throw error;
+      }
+    },
+  };
 }
 
 export class OrphanRefused extends Error {
@@ -27,9 +47,9 @@ const HEX64 = /^[0-9a-f]{64}$/;
 const HEX16 = /^[0-9a-f]{16}$/;
 const ITEM = /^[0-9A-Za-z-]{1,64}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-/** Characters a shell would read. Reads go through `wrangler d1 execute --command`. */
+/** Characters a shell would read (defense-in-depth check on generated SQL). */
 export const SHELL_CHARS = /["$`%!\\]/;
-/** Under cmd.exe's 8191-character command line, with room for the rest of the wrangler call. */
+/** Upper bound on generated read SQL length. */
 export const MAX_READ_CHARS = 7000;
 const IN_CHUNK = 60;
 

@@ -4,8 +4,9 @@ import test from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { MAX_PENDING_RULES } from "../../src/corrections-text.js";
-import { SELECT_PENDING, WorksheetRefused, deleteStatements, inPersona, likelyDuplicates, outputDir, parseArgs, parseRows, similarity, worksheet, type PendingRow } from "../../scripts/corrections-worksheet.js";
+import { SELECT_PENDING, WorksheetRefused, deleteStatements, inPersona, likelyDuplicates, outputDir, parseArgs, parseRows, readPendingRows, similarity, worksheet, type PendingRow } from "../../scripts/corrections-worksheet.js";
 
 const id = (n: number) => n.toString(16).padStart(32, "0");
 const rows: PendingRow[] = [
@@ -40,16 +41,29 @@ test("#1156 deletes: only the manifest's known ids, printed as one DELETE each; 
   assert.throws(() => deleteStatements({ promoted: [] }), WorksheetRefused);
 });
 
-test("#1156 worksheet script: args, input formats, a new output directory outside the repository, a read-only query", () => {
+test("#1156 worksheet script: args, input formats, local SQLite read, a new output directory outside the repository, a read-only query", () => {
   assert.equal(parseArgs(["worksheet", "--production"]).production, true);
+  assert.equal(parseArgs(["worksheet", "--env", "production"]).production, true);
+  assert.equal(parseArgs(["worksheet", "--env", "staging", "--db", "/tmp/sample.sqlite"]).db, path.resolve("/tmp/sample.sqlite"));
+  assert.throws(() => parseArgs(["worksheet", "--env", "dev"]), WorksheetRefused);
   assert.throws(() => parseArgs(["deletes"]), /--manifest/);
   assert.throws(() => parseArgs(["apply"]), WorksheetRefused);
-  assert.deepEqual(parseRows([{ results: [{ id: id(1), t: "t", text: "x" }] }]), [{ id: id(1), t: "t", text: "x", kind: "rule" }], "wrangler --json output; no kind is a rule");
+  assert.deepEqual(parseRows([{ results: [{ id: id(1), t: "t", text: "x" }] }]), [{ id: id(1), t: "t", text: "x", kind: "rule" }], "wrapped results output; no kind is a rule");
   assert.throws(() => outputDir(path.join(process.cwd(), "tmp-worksheet")), /仓库外面/);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "corrections-worksheet-"));
   try {
     assert.throws(() => outputDir(dir), /已经存在/);
     assert.ok(outputDir(path.join(dir, "new")).endsWith("new"));
+    const dbPath = path.join(dir, "qqbot.sqlite");
+    const db = new DatabaseSync(dbPath);
+    db.exec("CREATE TABLE group_corrections (id TEXT PRIMARY KEY, t TEXT NOT NULL, text TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'rule')");
+    db.prepare("INSERT INTO group_corrections (id, t, text, kind) VALUES (?, ?, ?, ?)").run(id(1), "2026-09-11T00:00:00.000Z", "测试规则", "rule");
+    db.prepare("INSERT INTO group_corrections (id, t, text, kind) VALUES (?, ?, ?, ?)").run(id(2), "2026-09-12T00:00:00.000Z", "测试事实", "fact");
+    db.close();
+    assert.deepEqual(readPendingRows(dbPath), [
+      { id: id(1), t: "2026-09-11T00:00:00.000Z", text: "测试规则", kind: "rule" },
+      { id: id(2), t: "2026-09-12T00:00:00.000Z", text: "测试事实", kind: "fact" },
+    ]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -1,23 +1,21 @@
 /**
  * 整理待整理的修正（#1156）。
  *
- *   pnpm exec tsx scripts/corrections-worksheet.ts worksheet [--production] [--out <新目录>]   读 D1，写整理工作表
- *   pnpm exec tsx scripts/corrections-worksheet.ts worksheet --input <rows.json> [--out <新目录>]  不连 D1，读导出的行
- *   pnpm exec tsx scripts/corrections-worksheet.ts deletes --manifest <目录>/manifest.json --input <目录>/rows.json  只打印 DELETE
- *   … --print-command                                                                          只打印要跑的 wrangler 命令
+ *   pnpm exec tsx scripts/corrections-worksheet.ts worksheet [--env staging|production] [--db <sqlite>] [--out <新目录>]  读本地 SQLite，写整理工作表
+ *   pnpm exec tsx scripts/corrections-worksheet.ts worksheet --input <rows.json> [--out <新目录>]                         不连库，读导出的行
+ *   pnpm exec tsx scripts/corrections-worksheet.ts deletes --manifest <目录>/manifest.json --input <目录>/rows.json       只打印 DELETE
+ *   … --print-command                                                                                                     只打印只读 sqlite3 命令
  *
- * 读 D1 只用一条 SELECT，经 `npx wrangler d1 execute --remote --json --command`（库名取自 gateway/wrangler.jsonc），
- * 要在登录了 wrangler 的机器上运行。这个脚本从不写 D1：deletes 只把语句打印出来，由维护者核对后自己执行。
+ * 只读本地 SQLite（`node:sqlite` 只读打开，单条 SELECT）。这个脚本从不写库：deletes 只把语句打印出来，由维护者核对后自己执行。
  * 工作表写进仓库外一个新建的目录（默认在系统临时目录下），里面有修正原文，不要提交、不要贴进 Issue。
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { PERSONA_BLOCKS } from '../src/persona.js';
 import { MAX_PENDING_RULES } from '../src/corrections-text.js';
-import { productionDatabaseName, stagingDatabaseName } from '../src/db/wrangler-db.js';
+import { openLocalSqlDb, resolveSqlitePath, type SqliteEnv } from '../src/db/local-db.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -27,7 +25,9 @@ export interface PendingRow { id: string; t: string; text: string; kind: string 
 
 export interface WorksheetArgs {
   mode: 'worksheet' | 'deletes';
+  env: SqliteEnv;
   production: boolean;
+  db?: string;
   input?: string;
   out?: string;
   manifest?: string;
@@ -37,11 +37,18 @@ export interface WorksheetArgs {
 export function parseArgs(argv: readonly string[]): WorksheetArgs {
   const [mode, ...rest] = argv;
   if (mode !== 'worksheet' && mode !== 'deletes') throw new WorksheetRefused('第一个参数是 worksheet 或 deletes');
-  const out: WorksheetArgs = { mode, production: false, printCommand: false };
+  const out: WorksheetArgs = { mode, env: 'staging', production: false, printCommand: false };
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     const value = () => { const v = rest[++i]; if (!v || v.startsWith('--')) throw new WorksheetRefused(`${a} 后面要有值`); return v; };
-    if (a === '--production') out.production = true;
+    if (a === '--production') { out.env = 'production'; out.production = true; }
+    else if (a === '--env') {
+      const env = value();
+      if (env !== 'staging' && env !== 'production') throw new WorksheetRefused('--env 只能是 staging 或 production');
+      out.env = env;
+      out.production = env === 'production';
+    }
+    else if (a === '--db') out.db = path.resolve(value());
     else if (a === '--print-command') out.printCommand = true;
     else if (a === '--input') out.input = path.resolve(value());
     else if (a === '--out') out.out = path.resolve(value());
@@ -60,7 +67,7 @@ const SELECT_LEGACY = 'SELECT id, t, text FROM group_corrections ORDER BY t, id'
 
 const ID = /^[0-9a-f]{32}$/;
 
-/** Rows from `--input`: a plain array, or wrangler's `--json` output ([{ results: [...] }]). */
+/** Rows from `--input`: a plain array, or JSON results wrapper ([{ results: [...] }]). */
 export function parseRows(json: unknown): PendingRow[] {
   const list = Array.isArray(json) && json.length && Array.isArray((json[0] as { results?: unknown })?.results) ? (json[0] as { results: unknown[] }).results : json;
   if (!Array.isArray(list)) throw new WorksheetRefused('输入不是行的数组');
@@ -174,20 +181,24 @@ export function deleteStatements(manifest: unknown, rows?: readonly PendingRow[]
   return ids.map(id => `DELETE FROM group_corrections WHERE id = '${id}';`);
 }
 
-function database(production: boolean): string {
-  const jsonc = fs.readFileSync(path.join(root, 'gateway', 'wrangler.jsonc'), 'utf8');
-  return production ? productionDatabaseName(jsonc) : stagingDatabaseName(jsonc);
-}
-
-const wranglerArgs = (db: string, sql: string) => ['wrangler', 'd1', 'execute', db, '--remote', '--json', '--command', sql, '--config', 'gateway/wrangler.jsonc'];
-
-function readD1(db: string): PendingRow[] {
-  const run = (sql: string) => spawnSync('npx', wranglerArgs(db, sql), { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
-  let r = run(SELECT_PENDING);
-  // Before 0052 the kind column is missing; every row is a rule then.
-  if (r.status !== 0 && /no such column: kind/.test(`${r.stdout}${r.stderr}`)) r = run(SELECT_LEGACY);
-  if (r.status !== 0) throw new Error(`wrangler d1 execute 失败（检查 wrangler 登录和权限）：${(r.stderr || r.stdout || '').replace(/\x1b\[[0-9;]*m/g, '').trim().slice(0, 300)}`);
-  return parseRows(JSON.parse(r.stdout.slice(r.stdout.indexOf('['))));
+/** Reads pending corrections directly from a local SQLite database in read-only mode. */
+export function readPendingRows(dbPath: string): PendingRow[] {
+  const local = openLocalSqlDb(dbPath, { readOnly: true });
+  try {
+    let rawRows: unknown[];
+    try {
+      rawRows = local.raw.prepare(SELECT_PENDING).all().map(r => ({ ...r }));
+    } catch (err) {
+      if (err instanceof Error && /no such column: kind/i.test(err.message)) {
+        rawRows = local.raw.prepare(SELECT_LEGACY).all().map(r => ({ ...r }));
+      } else {
+        throw err;
+      }
+    }
+    return parseRows(rawRows);
+  } finally {
+    local.close();
+  }
 }
 
 /** A new directory outside the repository: the sheet holds correction text. */
@@ -201,21 +212,21 @@ export function outputDir(requested: string | undefined, now = new Date()): stri
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const db = database(args.production);
+  const dbPath = resolveSqlitePath({ db: args.db, env: args.env });
   if (args.printCommand) {
-    console.log(['npx', ...wranglerArgs(db, SELECT_PENDING)].map(a => /\s/.test(a) ? `"${a}"` : a).join(' '));
+    console.log(`sqlite3 -readonly -json ${/\s/.test(dbPath) ? `"${dbPath}"` : dbPath} "${SELECT_PENDING}"`);
     return;
   }
-  const rows = args.input ? parseRows(JSON.parse(fs.readFileSync(args.input, 'utf8'))) : (args.mode === 'worksheet' ? readD1(db) : undefined);
+  const rows = args.input ? parseRows(JSON.parse(fs.readFileSync(args.input, 'utf8'))) : (args.mode === 'worksheet' ? readPendingRows(dbPath) : undefined);
   if (args.mode === 'deletes') {
     const statements = deleteStatements(JSON.parse(fs.readFileSync(args.manifest!, 'utf8')), rows);
-    console.log(`-- ${statements.length} 条，库 ${db}。这个脚本不执行；核对后写进一个 .sql 文件，用 npx wrangler d1 execute ${db} --remote --file <文件> --config gateway/wrangler.jsonc 执行。`);
+    console.log(`-- ${statements.length} 条，SQLite ${dbPath}。这个脚本不执行；核对后写进一个 .sql 文件，用 sqlite3 ${dbPath} < <文件> 执行。`);
     for (const line of statements) console.log(line);
     return;
   }
   const dir = outputDir(args.out);
   fs.mkdirSync(dir, { recursive: false, mode: 0o700 });
-  fs.writeFileSync(path.join(dir, 'worksheet.md'), worksheet(rows!, args.input ? path.basename(args.input) : `${db}（只读）`), { mode: 0o600 });
+  fs.writeFileSync(path.join(dir, 'worksheet.md'), worksheet(rows!, args.input ? path.basename(args.input) : `${dbPath}（只读）`), { mode: 0o600 });
   fs.writeFileSync(path.join(dir, 'manifest.json'), `${JSON.stringify({ promoted: [] }, null, 2)}\n`, { mode: 0o600 });
   // The rows as read, so `deletes --input` checks the manifest against them.
   fs.writeFileSync(path.join(dir, 'rows.json'), `${JSON.stringify(rows, null, 1)}\n`, { mode: 0o600 });

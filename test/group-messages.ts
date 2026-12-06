@@ -617,24 +617,22 @@ test("#1172: after a reset only the current epoch's chat is carried; a backfille
 
 // ---------- #1172: scripts/group-messages-verify.ts ----------
 
-/** wrangler d1 execute --remote --json against `raw`: checks the argv, runs the one SELECT, prints wrangler's shape. */
-function fakeWrangler(raw: DatabaseSync, seen: string[][]) {
-  return async (args: string[]) => {
-    seen.push(args);
-    assert.deepEqual(args.slice(0, 6), ["wrangler", "d1", "execute", "qqbot-database-staging", "--remote", "--json"]);
-    const sql = args[args.indexOf("--command") + 1]!;
+/** Read-only SQLite selector against `raw`: checks readOnlySelect and records every statement. */
+function sqliteSelector(raw: DatabaseSync, seen: string[]) {
+  return async (sql: string) => {
+    seen.push(sql);
     assert.ok(readOnlySelect(sql), sql);
-    return `wrangler noise\n${JSON.stringify([{ results: raw.prepare(sql).all().map(r => ({ ...r })), success: true }])}`;
+    return raw.prepare(sql).all().map(r => ({ ...r })) as Record<string, unknown>[];
   };
 }
 
-test("#1172 verify: per group and day, R2 rows and D1 rows agree in count and content; output has no ids or text", async () => {
+test("#1172 verify: per group and day, R2 rows and SQLite rows agree in count and content; output has no ids or text", async () => {
   clearRawCache();
   const raw = full();
   const bucket = seeded();
   await backfillGroupMessages({ DB: fakeD1(raw), SESSION_BUCKET: bucket, CLOUD_GROUPS: `${GROUP}` }, NOW, () => {});
-  const out: string[] = [], err: string[] = [], seen: string[][] = [];
-  const io = { stdout: (t: string) => out.push(t), stderr: (t: string) => err.push(t), env: {}, run: fakeWrangler(raw, seen), bucket, now: NOW };
+  const out: string[] = [], err: string[] = [], seen: string[] = [];
+  const io = { stdout: (t: string) => out.push(t), stderr: (t: string) => err.push(t), env: {}, select: sqliteSelector(raw, seen), bucket, now: NOW };
   const range = ["--env", "staging", "--from", storeDayOf(ago(6)), "--to", storeDayOf(ago(1))];
   clearRawCache();
   assert.equal(await verify(range, io), 0, out.join("\n") + err.join("\n"));
@@ -653,10 +651,10 @@ test("#1172 verify: per group and day, R2 rows and D1 rows agree in count and co
   assert.deepEqual(out.filter(l => l.startsWith("不同")).map(l => l.split(/\s+/).slice(1, 3).join(" ")), [`群1 ${storeDayOf(ago(3))}`, `群1 ${storeDayOf(ago(2))}`]);
   assert.match(out.find(l => l.includes(storeDayOf(ago(3))))!, /1\/ +1 +1\/ +1 +不同$/);
   assert.match(out.find(l => l.includes(storeDayOf(ago(2))))!, /2\/ +2 +1\/ +1 +不同$/);
-  // Every D1 read is one SELECT; pages go through the (at, seq) keyset; literals are checked before they are spelled out.
-  assert.ok(seen.every(a => /^SELECT /.test(a.at(-1)!)));
+  // Every SQLite read is one SELECT; pages go through the (at, seq) keyset; literals are checked before they are spelled out.
+  assert.ok(seen.every(s => /^SELECT /.test(s)));
   // The row pages walk group_messages_at; only the one-row-per-group watermark table is read whole.
-  for (const statement of new Set([...seen.map(a => a.at(-1)!), rowsSql(GROUP, ago(2), ago(1), { at: ago(1, 1), seq: 7 })])) {
+  for (const statement of new Set([...seen, rowsSql(GROUP, ago(2), ago(1), { at: ago(1, 1), seq: 7 })])) {
     const steps = (raw.prepare(`EXPLAIN QUERY PLAN ${statement}`).all() as { detail: string }[]).map(r => r.detail);
     assert.deepEqual(steps.filter(s => /^SCAN /.test(s)), [], `${statement}\n${steps.join("\n")}`);
     if (statement.includes("FROM group_messages ")) assert.ok(steps.some(s => /USING INDEX group_messages_at \(group_id=\? AND at>\? AND at<\?\)/.test(s)), steps.join("\n"));
@@ -667,7 +665,7 @@ test("#1172 verify: per group and day, R2 rows and D1 rows agree in count and co
 
 test("#1172 verify: --env is required, finished days only, no R2 credentials means no run", async () => {
   const out: string[] = [], err: string[] = [];
-  const io = { stdout: (t: string) => out.push(t), stderr: (t: string) => err.push(t), env: {}, run: async () => { throw new Error("must not run"); }, now: NOW };
+  const io = { stdout: (t: string) => out.push(t), stderr: (t: string) => err.push(t), env: {}, select: async () => { throw new Error("must not run"); }, now: NOW };
   assert.equal(await verify(["--from", "2026-10-20", "--to", "2026-10-21"], io), 2);
   assert.match(err.join(""), /--env staging 或 --env production/);
   assert.equal(await verify(["--env", "dev", "--from", "2026-10-20", "--to", "2026-10-21"], io), 2);

@@ -1,11 +1,11 @@
 /**
- * 云上群消息 R2 和 D1 逐日核对（#1172）：每个云上群、每个存储日（墨尔本），R2 分段（cloud-groups/<群>/，历史日对象加之后的
- * 分段，和补齐读的同一批）里的行和 D1 group_messages 里的行比行数，再比隐私过滤之后 (id, at, role, text) 的摘要。
+ * 云上群消息 R2 和本地 SQLite 逐日核对（#1172）：每个云上群、每个存储日（墨尔本），R2 分段（cloud-groups/<群>/，历史日对象加之后的
+ * 分段，和补齐读的同一批）里的行和本地 SQLite group_messages 里的行比行数，再比隐私过滤之后 (id, at, role, text) 的摘要。
  * 停写 R2 分段之前每天跑一次，连续 7 天一致才进下一步。
  *
- *   pnpm exec tsx scripts/group-messages-verify.ts --env staging|production --from YYYY-MM-DD --to YYYY-MM-DD
+ *   pnpm exec tsx scripts/group-messages-verify.ts --env staging|production [--db <sqlite>] --from YYYY-MM-DD --to YYYY-MM-DD
  *
- * 只读：D1 只执行 SELECT（wrangler d1 execute --remote --json，和 eval/trace-replay.ts 的 export 同一个检查），R2 只发 GET
+ * 只读：本地 SQLite 以只读模式打开并仅执行 SELECT（和 eval/trace-replay.ts 同一个只读校验），R2 只发 GET
  * （S3 兼容接口的 ListObjectsV2 和 GetObject）。R2 凭据只读环境变量 CLOUDFLARE_ACCOUNT_ID、R2_ACCESS_KEY_ID、
  * R2_SECRET_ACCESS_KEY，建议用只给这个 bucket「Object Read only」的 R2 API 令牌。不写任何文件。
  * 输出只有群的编号（群1、群2…，按群号排序，不打印群号）、日期、行数和一致与否；没有消息正文、QQ 号和消息 id。
@@ -13,34 +13,31 @@
  * 退出码：0 全部一致，1 有不一致，2 参数或读取出错。
  */
 import { createHash, createHmac } from 'node:crypto';
-import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openLocalSqlDb, resolveSqlitePath, type SqliteEnv } from '../src/db/local-db.js';
 import { addDays, listGroupRaw, readObjects, type RawBucket } from '../src/dashboard/cloud-projection.js';
 import { STORE_TIME_ZONE, storeDayOf } from '../src/dashboard/message-rules.js';
 import { endOfDayIn, instantAt } from '../src/report-calendar.js';
 import { rowValues, type GroupRowInput } from '../src/group-agent/group-messages.js';
-import { commandLine, readOnlySelect, wranglerRows, type RunWrangler } from '../eval/trace-replay.js';
+import { readOnlySelect } from '../eval/trace-replay.js';
 
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-
-export const VERIFY_ENVS = {
-  staging: { db: 'qqbot-database-staging', bucket: 'qqbot-sessions-staging', args: ['--config', 'group-agent/wrangler.jsonc'] },
-  production: { db: 'qqbot-database', bucket: 'qqbot-sessions', args: ['--config', 'group-agent/wrangler.jsonc', '--env', 'production'] },
-} as const;
-export type VerifyEnv = keyof typeof VERIFY_ENVS;
+export const VERIFY_ENVS: Record<SqliteEnv, { bucket: string }> = {
+  staging: { bucket: 'qqbot-sessions-staging' },
+  production: { bucket: 'qqbot-sessions' },
+};
+export type VerifyEnv = SqliteEnv;
 /** Days per run at most: the history_search window. */
 export const MAX_DAYS = 31;
-/** D1 rows per SELECT. */
+/** Rows per SELECT page. */
 export const PAGE = 500;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const validDay = (d: string) => DAY.test(d) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
 
-// ---------- D1 (SELECT only) ----------
+// ---------- SQLite (SELECT only) ----------
 
-/** wrangler takes no bound values: every literal below is an integer or matches AT / DAY. */
 export const groupsSql = () =>
   "SELECT CAST(key AS INTEGER) AS group_id, CAST(json_extract(value, '$.complete') AS INTEGER) AS complete FROM kv_state WHERE namespace = 'group_messages_backfill' ORDER BY key";
 
@@ -51,18 +48,6 @@ export function rowsSql(group: number, since: string, until: string, after?: { a
   const where = [`group_id = ${group}`, `at >= '${after?.at ?? since}'`, `at <= '${until}'`, ...(after ? [`(at > '${after.at}' OR seq > ${after.seq})`] : [])];
   return `SELECT seq, id, at, day, role, text, private_knowledge, audit_only, jev FROM group_messages WHERE ${where.join(' AND ')} ORDER BY at, seq LIMIT ${PAGE}`;
 }
-
-export function wranglerArgs(env: VerifyEnv, sql: string): string[] {
-  if (!readOnlySelect(sql)) throw new Error('只允许一条 SELECT');
-  const target = VERIFY_ENVS[env];
-  return ['wrangler', 'd1', 'execute', target.db, '--remote', '--json', ...target.args, '--command', sql];
-}
-
-const runNpx: RunWrangler = args => new Promise((resolve, reject) => {
-  // No shell: the SQL is one argv entry. cwd is the repo root so --config resolves. The error is only the exit code:
-  // execFile's message repeats the command line, and the SQL in it names a real group.
-  execFile('npx', args, { cwd: REPO_ROOT, maxBuffer: 256 * 1024 * 1024 }, (error, stdout) => error ? reject(new Error(`wrangler 失败（退出码 ${String((error as { code?: unknown }).code ?? '?').slice(0, 20)}）`)) : resolve(stdout));
-});
 
 // ---------- R2 (GET only, S3-compatible API with SigV4) ----------
 
@@ -144,8 +129,8 @@ const digest = (lines: string[]) => sha256([...lines].sort().join('\n'));
 const lineOf = (id: string, at: string, role: string, text: string) => `${id}\t${at}\t${role}\t${text}`;
 
 /**
- * One group's days fromDay..toDay. R2: the rows the backfill reads, each turned into the D1 row it becomes (rowValues:
- * the same id, time, store day, 20000-character cut and privacy flags), one per id. D1: every row of those days.
+ * One group's days fromDay..toDay. R2: the rows the backfill reads, each turned into the SQLite row it becomes (rowValues:
+ * the same id, time, store day, 20000-character cut and privacy flags), one per id. SQLite: every row of those days.
  * `visible` and the digest cover only rows without a privacy flag (VISIBLE in group-messages.ts).
  */
 export async function compareGroup(io: { bucket: RawBucket; select: (sql: string) => Promise<Record<string, unknown>[]> }, group: number, fromDay: string, toDay: string): Promise<DayCheck[]> {
@@ -193,8 +178,8 @@ export interface VerifyIo {
   stdout: (text: string) => void;
   stderr: (text: string) => void;
   env: NodeJS.ProcessEnv;
-  /** Tests: wrangler's stdout for the given argv instead of running npx. */
-  run?: RunWrangler;
+  /** Tests: run a single validated SELECT instead of opening a SQLite file. */
+  select?: (sql: string) => Promise<Record<string, unknown>[]> | Record<string, unknown>[];
   /** Tests: the R2 bucket instead of the S3 API. */
   bucket?: RawBucket;
   now?: number;
@@ -202,8 +187,8 @@ export interface VerifyIo {
 
 export function usageText(): string {
   return [
-    '用法：pnpm exec tsx scripts/group-messages-verify.ts --env staging|production --from YYYY-MM-DD --to YYYY-MM-DD',
-    `日期是存储日（墨尔本），最多 ${MAX_DAYS} 天，--to 最晚是昨天。D1 只执行 SELECT，R2 只发 GET，不写任何东西。`,
+    '用法：pnpm exec tsx scripts/group-messages-verify.ts --env staging|production [--db <sqlite>] --from YYYY-MM-DD --to YYYY-MM-DD',
+    `日期是存储日（墨尔本），最多 ${MAX_DAYS} 天，--to 最晚是昨天。本地 SQLite 只读打开且只执行 SELECT，R2 只发 GET，不写任何东西。`,
     'R2 凭据读环境变量 CLOUDFLARE_ACCOUNT_ID、R2_ACCESS_KEY_ID、R2_SECRET_ACCESS_KEY（建议只读令牌），不打印。',
     '输出只有群的编号、日期和行数。退出码 0 一致，1 不一致，2 出错。',
   ].join('\n');
@@ -212,7 +197,7 @@ export function usageText(): string {
 function parse(argv: readonly string[]): Map<string, string> {
   const values = new Map<string, string>();
   for (let i = 0; i < argv.length; i++) {
-    const m = /^--(env|from|to)(?:=(.*))?$/.exec(argv[i]!);
+    const m = /^--(env|db|from|to)(?:=(.*))?$/.exec(argv[i]!);
     if (!m) throw new Error(`无法识别的参数：${argv[i]}`);
     const value = m[2] ?? argv[++i];
     if (!value) throw new Error(`--${m[1]} 需要值`);
@@ -225,12 +210,13 @@ const pad = (n: number, width = 6) => String(n).padStart(width);
 
 export async function execute(argv: readonly string[], io: VerifyIo): Promise<number> {
   if (argv.includes('--help') || argv.includes('-h')) { io.stdout(usageText()); return 0; }
-  let env: VerifyEnv, from: string, to: string;
+  let env: VerifyEnv, from: string, to: string, dbFlag: string | undefined;
   try {
     const p = parse(argv);
     const e = p.get('env');
     if (e !== 'staging' && e !== 'production') throw new Error('必须写 --env staging 或 --env production');
     env = e;
+    dbFlag = p.get('db');
     from = p.get('from') ?? ''; to = p.get('to') ?? '';
     if (!validDay(from) || !validDay(to) || from > to) throw new Error('--from / --to 必须是 YYYY-MM-DD，且 from 不晚于 to');
     const today = storeDayOf(new Date(io.now ?? Date.now()).toISOString());
@@ -240,25 +226,29 @@ export async function execute(argv: readonly string[], io: VerifyIo): Promise<nu
     io.stderr(`${(error as Error).message}\n${usageText()}`);
     return 2;
   }
+  let local: ReturnType<typeof openLocalSqlDb> | undefined;
   try {
-    const run = io.run ?? runNpx;
-    const select = async (sql: string) => {
-      const args = wranglerArgs(env, sql);
-      if (!io.run) io.stderr(commandLine(args).replace(/--command .*/, '--command <SELECT …>'));
-      return wranglerRows(await run(args));
-    };
     let bucket = io.bucket;
     if (!bucket) {
       const accountId = io.env.CLOUDFLARE_ACCOUNT_ID ?? '', accessKeyId = io.env.R2_ACCESS_KEY_ID ?? '', secretAccessKey = io.env.R2_SECRET_ACCESS_KEY ?? '';
       if (!/^[0-9a-f]{32}$/.test(accountId) || !accessKeyId || !secretAccessKey) throw new Error('缺少 R2 凭据：CLOUDFLARE_ACCOUNT_ID、R2_ACCESS_KEY_ID、R2_SECRET_ACCESS_KEY（只读环境变量，不打印值）');
       bucket = s3ReadBucket({ accountId, bucket: VERIFY_ENVS[env].bucket, creds: { accessKeyId, secretAccessKey } });
     }
+    const select = async (sql: string): Promise<Record<string, unknown>[]> => {
+      if (!readOnlySelect(sql)) throw new Error('只允许一条 SELECT');
+      if (io.select) return await io.select(sql);
+      if (!local) {
+        const dbPath = resolveSqlitePath({ db: dbFlag, env, processEnv: io.env });
+        local = openLocalSqlDb(dbPath, { readOnly: true });
+      }
+      return local.raw.prepare(sql).all().map(r => ({ ...r })) as Record<string, unknown>[];
+    };
     const groups = (await select(groupsSql())).map(r => ({ group: Number(r.group_id), complete: Number(r.complete) === 1 }))
       .filter(g => Number.isSafeInteger(g.group) && g.group > 0)
       .sort((a, b) => a.group - b.group);
     if (!groups.length) { io.stdout('group_messages_backfill 里没有群：补齐还没运行过。'); return 1; }
     io.stdout(`${env}  ${from} 至 ${to}（存储日）  行数：全部/无隐私标记`);
-    io.stdout('     群    日            R2 全部/可见     D1 全部/可见   内容');
+    io.stdout('     群    日            R2 全部/可见     SQLite 全部/可见   内容');
     let bad = 0;
     for (const [i, g] of groups.entries()) {
       const alias = `群${i + 1}`;
@@ -268,12 +258,14 @@ export async function execute(argv: readonly string[], io: VerifyIo): Promise<nu
         io.stdout(`${c.same ? 'OK  ' : '不同'} ${alias.padEnd(5)} ${c.day}   ${pad(c.r2.rows)}/${pad(c.r2.visible)}   ${pad(c.d1.rows)}/${pad(c.d1.visible)}   ${c.sameContent ? '一致' : '不同'}`);
       }
     }
-    io.stdout(bad ? `${bad} 个群日不一致。不要停写 R2；先看是哪一边多：D1 多是 R2 写失败的行，R2 多是实时写 D1 失败、还没被补齐补上的行。` : '全部一致。');
+    io.stdout(bad ? `${bad} 个群日不一致。不要停写 R2；先看是哪一边多：SQLite 多是 R2 写失败的行，R2 多是实时写库失败、还没被补齐补上的行。` : '全部一致。');
     return bad ? 1 : 0;
   } catch (error) {
-    // Errors carry HTTP statuses and wrangler's message, never row contents or credentials.
+    // Errors carry HTTP statuses and SQLite/IO messages, never row contents or credentials.
     io.stderr(`核对中断：${String((error as Error)?.message ?? error).slice(0, 300)}`);
     return 2;
+  } finally {
+    local?.close();
   }
 }
 

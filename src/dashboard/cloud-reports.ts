@@ -124,8 +124,8 @@ const WINDOW_KEY = /^(daily-\d{4}-\d{2}-\d{2}|weekly-\d{4}-\d{2}-\d{2}-\d{4}-\d{
 /**
  * #944 operator recovery: reopens a window that failed before it had a report,
  * was never published and has no send ledger state, so nothing can have been posted from it. One statement, so
- * the checks and the change are atomic. Literal values (validated here) because `wrangler d1 execute --command` takes
- * no parameters. The next generate archives the window's coverage checkpoint and starts coverage afresh.
+ * the checks and the change are atomic. Literal values are validated here so direct execution stays safe.
+ * The next generate archives the window's coverage checkpoint and starts coverage afresh.
  */
 export function recoverRunSql(windowKey: string, at: string): string {
   if (!WINDOW_KEY.test(windowKey) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(at)) throw new Error('invalid recovery input');

@@ -1,13 +1,12 @@
 /**
- * 云端一条命令发版（#787，#1741）：检查 staging `/api/version`、跑预检查、快进推送 `production`、
- * 部署云上群生产 Worker，并触发方案 A 群公告。
+ * 自托管 VPS 一条命令发版（#787，#1741）：检查 staging `/api/version`、跑预检查、快进推送 `production`
+ * （触发 `.github/workflows/release-deploy.yml` 部署 VPS 生产环境并发送方案 A 群公告）。
  *
  *   pnpm release                      只检查并打印计划，不改任何东西
- *   pnpm release --yes                校验后推送 production、部署生产 Worker 并触发方案 A 群公告
+ *   pnpm release --yes                校验后快进推送 production（必要时本地触发方案 A 群公告）
  *   可选：--commit <sha>              指定目标（默认取 staging /api/version 返回的提交）
  *         --staging-url <url>         指定 staging 地址（默认 QQBOT_STAGING_VERSION_URL 或 https://staging.site.example/api/version）
  *         --skip-staging-check        跳过查询 staging /api/version（紧急恢复用）
- *         --skip-workers              跳过本地 wrangler deploy（交由 GitHub Actions release-deploy.yml 执行）
  *         --create                    `production` 分支还不存在时创建它（只在第一次用）
  *         --tag                       推送后用本机已登录的 gh 跑 scripts/ci/release-tag.mjs（幂等）
  *         --site-url <url>            方案 A 站点地址（默认 RELEASE_ANNOUNCE_SITE_URL / PUBLIC_SITE_URL / https://site.example）
@@ -39,7 +38,6 @@ export interface ReleaseOptions {
   run: Run;
   stagingUrl?: string;
   skipStagingCheck?: boolean;
-  skipWorkers?: boolean;
   fetchImpl?: typeof fetch;
   stagingHeaders?: Record<string, string>;
   target?: string;
@@ -69,20 +67,8 @@ export const PRECHECKS: [string, string[]][] = [
   ['pnpm', ['typecheck']],
 ];
 
-/**
- * Production Workers deployed after the push, in binding order (#837, #1008): qqbot-reports binds qqbot-group-agent.
- * The top level of these configs is staging, so --env production is required.
- */
-export const WORKERS: [string, [string, string[]]][] = [
-  ['qqbot-group-agent', ['npx', ['wrangler', 'deploy', '--env', 'production', '--config', 'group-agent/wrangler.jsonc']]],
-  ['qqbot-scheduler', ['npx', ['wrangler', 'deploy', '--env', 'production', '--config', 'scheduler/wrangler.jsonc']]],
-  ['qqbot-reports', ['npx', ['wrangler', 'deploy', '--env', 'production', '--config', 'reports/wrangler.jsonc']]],
-];
-/** Printed, never run: every connector deploy drops the relay's WebSocket. */
-export const CONNECTOR_DEPLOY: [string, string[]] = ['npx', ['wrangler', 'deploy', '--config', 'connector/wrangler.jsonc']];
+/** Printed when connector host/lib files change: relay sync may need manual restart on the relay host. */
 export const RELAY_RESTART: [string, string[]] = ['pm2', ['restart', 'qqbot-connector']];
-/** Printed, never run: production D1 changes stay an explicit step. */
-export const D1_APPLY: [string, string[]] = ['npx', ['wrangler', 'd1', 'migrations', 'apply', 'qqbot-database', '--remote', '--config', 'gateway/wrangler.jsonc']];
 export const GITHUB_REPO = process.env.GITHUB_REPOSITORY?.trim() || 'your-org/qqbot';
 
 const short = (sha: string) => sha.slice(0, 12);
@@ -114,7 +100,7 @@ export function classifyMigration(sql: string): string[] {
 interface ReleaseRange {
   from: string | null;
   to: string;
-  connectorWorker: string[];
+  connectorServer: string[];
   relay: string[];
   migrations: { file: string; incompatible: string[] }[];
   notes: ReturnType<typeof selectRelease>;
@@ -140,14 +126,14 @@ function readCommittedAnnouncements(git: Git, to: string): readonly Release[] {
   return releases;
 }
 
-/** What this release carries, from git alone (production..target): no remote D1 or GitHub calls. */
+/** What this release carries, from git alone (production..target): no remote DB or GitHub calls. */
 function inspectRange(git: Git, from: string | null, to: string): ReleaseRange {
   const announcements = readCommittedAnnouncements(git, to);
   if (!from) {
     return {
       from: null,
       to,
-      connectorWorker: [],
+      connectorServer: [],
       relay: [],
       migrations: [],
       notes: selectRelease([]),
@@ -160,7 +146,7 @@ function inspectRange(git: Git, from: string | null, to: string): ReleaseRange {
   return {
     from,
     to,
-    connectorWorker: changed.filter(f => f.startsWith('connector/worker/') || f.startsWith('connector/lib/') || f === 'connector/wrangler.jsonc'),
+    connectorServer: changed.filter(f => f.startsWith('connector/worker/') || f.startsWith('connector/lib/') || f === 'src/server/qqbot-connector.ts'),
     relay: changed.filter(f => f.startsWith('connector/host/') || f.startsWith('connector/lib/')),
     migrations: added.filter(f => /^gateway\/migrations\/[^/]+\.sql$/.test(f)).sort()
       .map(file => ({ file, incompatible: classifyMigration(git('show', `${to}:${file}`)) })),
@@ -174,19 +160,28 @@ const base = (file: string) => file.slice(file.lastIndexOf('/') + 1);
 const tagCommand = (r: ReleaseRange) => `BEFORE=${r.from} AFTER=${r.to} GITHUB_REPOSITORY=${GITHUB_REPO} node scripts/ci/release-tag.mjs`;
 
 /** Printed with the plan, before anything changes, so `pnpm release` without --yes already shows it. */
-function planLines(r: ReleaseRange, skipWorkers?: boolean): string[] {
+function planLines(r: ReleaseRange): string[] {
   const out = [
-    skipWorkers
-      ? 'production 推送之后跳过本地 Worker 部署（--skip-workers，交由 GitHub Actions 或手动执行）。'
-      : `production 推送之后部署：${WORKERS.map(([name]) => name).join(' → ')}。connector 不自动部署。`,
+    'production 推送后将由 GitHub Actions（.github/workflows/release-deploy.yml）通过强制命令 SSH 门控部署 VPS 生产环境（/opt/qqbot/prod）并触发方案 A 群公告。',
   ];
   const compatible = r.migrations.filter(m => !m.incompatible.length), incompatible = r.migrations.filter(m => m.incompatible.length);
-  if (compatible.length) out.push(`本次新增 D1 迁移（向后兼容）：${compatible.map(m => base(m.file)).join('、')}。要在 pnpm release --yes 之前应用到生产库：\n  ${command(D1_APPLY)}`);
-  if (incompatible.length) out.push(`⚠ 不兼容的 D1 迁移：${incompatible.map(m => `${base(m.file)}（${m.incompatible.join('、')}）`).join('、')}。先发版，确认新代码在跑之后再应用；发版结束时会再打印命令。`);
-  if (compatible.length && incompatible.length) out.push('⚠ 兼容和不兼容的迁移在同一次发版里：一次应用全部未应用的迁移会分不开先后。请按两阶段迁移顺序拆分（见 .agents/skills/vps-ops/SKILL.md）后再运行 --yes。');
-  if (r.connectorWorker.length) out.push(`⚠ 本次改了 connector Worker（${listed(r.connectorWorker)}），发版后要手动部署，命令在最后。`);
+  if (compatible.length) {
+    out.push(`本次新增 SQLite 迁移（向后兼容）：${compatible.map(m => base(m.file)).join('、')}。VPS 生产服务 qqbot-app@prod 启动时会自动按序应用到 /srv/qqbot/prod/db/qqbot.sqlite。`);
+  }
+  if (incompatible.length) {
+    out.push(`⚠ 不兼容的 SQLite 迁移：${incompatible.map(m => `${base(m.file)}（${m.incompatible.join('、')}）`).join('、')}。qqbot-app@prod 启动时会自动执行全部未应用迁移且回滚无法撤销破坏性 DDL，请先确认已按两阶段迁移拆分（见 .agents/skills/vps-ops/SKILL.md）并备份 /srv/qqbot/prod/db/qqbot.sqlite。`);
+  }
+  if (compatible.length && incompatible.length) {
+    out.push('⚠ 兼容和不兼容的迁移在同一次发版里：一次应用全部未应用的迁移会分不开先后。请按两阶段迁移顺序拆分（见 .agents/skills/vps-ops/SKILL.md）后再运行 --yes。');
+  }
+  if (r.connectorServer.length) {
+    out.push(`⚠ 本次改了 VPS connector 服务端（${listed(r.connectorServer)}），部署时会重启 qqbot-connector@prod 并导致转发程序短暂断开重连，建议挑群里安静的时候推送。`);
+  }
+  if (r.relay.length) {
+    out.push(`⚠ 本次改了转发程序（${listed(r.relay)}），VPS 部署脚本会尝试同步；若未配置自动同步或隧道不可用，发版后需在 Mac mini 手动重启。`);
+  }
   if (r.announcements.length) {
-    out.push(`本次包含 ${r.announcements.length} 条启用的更新提醒（方案 A，由 release-announce.ts 按顺序发往 /api/internal/release-announcement）：${r.announcements.map(a => a.id).join('、')}`);
+    out.push(`本次包含 ${r.announcements.length} 条启用的更新提醒（方案 A，由 release-deploy.yml 或 release-announce.ts 按顺序发往 /api/internal/release-announcement）：${r.announcements.map(a => a.id).join('、')}`);
   }
   return out;
 }
@@ -195,28 +190,30 @@ function planLines(r: ReleaseRange, skipWorkers?: boolean): string[] {
 function followUps(
   o: ReleaseOptions,
   r: ReleaseRange,
-  state: { workersFailed: boolean; announceFailed: boolean; announcePending: boolean },
+  state: { announceFailed: boolean; announcePending: boolean },
   log: (line: string) => void,
 ): boolean {
-  if (state.workersFailed) {
-    log(`production 已经是 ${short(r.to)}，云上群的 Worker 没有全部部署（见上面的命令）。另外还要人做：`);
-  } else if (state.announceFailed) {
-    log(`production 和云上群的 Worker 都是 ${short(r.to)}，但方案 A 更新提醒未全部发出。另外还要人做：`);
+  if (state.announceFailed) {
+    log(`production 已推送到 ${short(r.to)}，但本地方案 A 更新提醒未全部发出。另外还要人做：`);
   } else {
-    log(`发版完成：production${o.skipWorkers ? ' 已推送' : ' 和云上群的 Worker 都'}是 ${short(r.to)}。还要人做：`);
+    log(`发版推送完成：production 已经是 ${short(r.to)}（等待 release-deploy.yml 完成 VPS 生产部署）。还要人做：`);
   }
-  log('- 正式站几个页面能打开。');
-  if (r.announcements.length > 0 && (state.workersFailed || state.announceFailed || state.announcePending)) {
-    log(`- 发送或重试主群更新提醒（方案 A，D1 幂等去重）：\n  ${announceCommand(r.to)}`);
+  log('- 确认 release-deploy.yml 绿灯且生产站 `/api/version` 与主要页面正常。');
+  if (r.announcements.length > 0 && (state.announceFailed || state.announcePending)) {
+    log(`- 确认 release-deploy.yml 已发出主群更新提醒；如需手动重试（SQLite 幂等去重）：\n  ${announceCommand(r.to)}`);
   } else if (r.announcements.length > 0) {
     log('- 群里的更新提醒只发了一次。');
   }
   const incompatible = r.migrations.filter(m => m.incompatible.length);
-  if (incompatible.length) log(`- ⚠ 确认新代码在跑之后，应用不兼容的 D1 迁移（${incompatible.map(m => base(m.file)).join('、')}）：\n  ${command(D1_APPLY)}`);
-  if (r.connectorWorker.length) {
-    log(`- ⚠⚠ connector Worker 有改动（${listed(r.connectorWorker)}），没有自动部署。部署时转发程序会断开重连一次，挑群里安静的时候：\n  ${command(CONNECTOR_DEPLOY)}`);
+  if (incompatible.length) {
+    log(`- ⚠ 核对不兼容 SQLite 迁移（${incompatible.map(m => base(m.file)).join('、')}）已在 /srv/qqbot/prod/db/qqbot.sqlite 正常生效且服务健康。`);
   }
-  if (r.relay.length) log(`- 转发程序的代码有改动（${listed(r.relay)}），发版不重启它：\n  ${command(RELAY_RESTART)}`);
+  if (r.connectorServer.length) {
+    log(`- 确认 qqbot-connector@prod（${listed(r.connectorServer)}）重启后转发程序已重连。`);
+  }
+  if (r.relay.length) {
+    log(`- 转发程序的代码有改动（${listed(r.relay)}），若自动同步未生效请在 Mac mini 手动同步并重启：\n  ${command(RELAY_RESTART)}`);
+  }
   if (r.notes.kind === 'none') return true;
   if (r.notes.kind === 'error') {
     log(`- ✗ tag 和 Release：${r.notes.message}`);
@@ -248,7 +245,7 @@ function currentCheckoutRef(git: Git): { ref: string; head: string } {
 
 export async function release(
   o: ReleaseOptions,
-): Promise<'checked' | 'released' | 'check-failed' | 'promote-failed' | 'workers-failed' | 'announce-failed' | 'tag-failed'> {
+): Promise<'checked' | 'released' | 'check-failed' | 'promote-failed' | 'announce-failed' | 'tag-failed'> {
   const log = o.log ?? console.log;
   if (o.git('status', '--porcelain', '--untracked-files=no')) {
     throw new Error('工作区有已修改的已跟踪文件，先处理再发版');
@@ -266,7 +263,7 @@ export async function release(
   if (status) {
     const details = [
       status.deployedAt ? `部署于 ${status.deployedAt}` : '',
-      status.migrations ? `D1 迁移缺口 ${status.migrations.missing}` : '',
+      status.migrations ? `SQLite 迁移缺口 ${status.migrations.missing}` : '',
     ].filter(Boolean).join('，');
     log(`staging：${short(status.commit)}${details ? `（${details}）` : ''}`);
   } else {
@@ -274,7 +271,7 @@ export async function release(
   }
   log(`production：${plan.from ? short(plan.from) : '（新建）'} → ${short(plan.to)}  ${o.git('log', '-1', '--format=%s', plan.to)}`);
   const range = inspectRange(o.git, plan.from, plan.to);
-  for (const line of planLines(range, o.skipWorkers)) log(line);
+  for (const line of planLines(range)) log(line);
   if (!o.apply) {
     log('只检查，没有改动。确认无误后运行 pnpm release --yes。');
     return 'checked';
@@ -287,43 +284,29 @@ export async function release(
     o.git('checkout', '--quiet', '--detach', plan.to);
   }
 
-  for (const cmd of PRECHECKS) {
-    const label = command(cmd);
-    log(`→ ${label}`);
-    try {
-      o.run(...cmd);
-    } catch (e: any) {
-      log(`✗ 预检查失败在「${label}」：${e?.message ?? e}。未推送 production。`);
-      if (switched) {
-        try { o.git('checkout', '--quiet', prev.ref); } catch {}
-      }
-      return 'check-failed';
-    }
-  }
-
   try {
-    log(`→ 推送 origin production → ${short(plan.to)}`);
-    o.git('push', 'origin', `${plan.to}:refs/heads/production`);
-    log('已推送 production（Workers Builds 与 GitHub Actions 将按该提交触发）。');
-  } catch (e: any) {
-    log(`✗ 推送 production 被拒绝：${e?.message ?? e}`);
-    return 'promote-failed';
-  }
-
-  let workersFailed = false;
-  if (o.skipWorkers) {
-    log('→ 已跳过生产 Worker 部署（--skip-workers）');
-  } else {
-    for (const [i, [name, cmd]] of WORKERS.entries()) {
-      log(`→ 部署 ${name}：${command(cmd)}`);
+    for (const cmd of PRECHECKS) {
+      const label = command(cmd);
+      log(`→ ${label}`);
       try {
         o.run(...cmd);
       } catch (e: any) {
-        log(`✗ ${name} 部署失败：${e?.message ?? e}`);
-        log(`production 已经是 ${short(plan.to)}，没有回滚。这个目录现在检出的就是它；查清楚之后在这里按顺序运行：\n${WORKERS.slice(i).map(([, c]) => command(c)).join('\n')}`);
-        workersFailed = true;
-        break;
+        log(`✗ 预检查失败在「${label}」：${e?.message ?? e}。未推送 production。`);
+        return 'check-failed';
       }
+    }
+
+    try {
+      log(`→ 推送 origin production → ${short(plan.to)}`);
+      o.git('push', 'origin', `${plan.to}:refs/heads/production`);
+      log('已推送 production（GitHub Actions release-deploy.yml 将按该提交部署 VPS 生产环境并发送方案 A 群公告）。');
+    } catch (e: any) {
+      log(`✗ 推送 production 被拒绝：${e?.message ?? e}`);
+      return 'promote-failed';
+    }
+  } finally {
+    if (switched) {
+      try { o.git('checkout', '--quiet', prev.ref); } catch {}
     }
   }
 
@@ -331,11 +314,9 @@ export async function release(
   let announcePending = false;
   if (range.announcements.length > 0) {
     const key = (o.announceKey ?? process.env.RELEASE_ANNOUNCE_KEY ?? '').trim();
-    if (workersFailed) {
+    if (!key) {
       announcePending = true;
-    } else if (!key) {
-      announcePending = true;
-      log(`未设置 RELEASE_ANNOUNCE_KEY，请通过 GitHub Actions（release-deploy.yml）或设置密钥后手动运行：\n  ${announceCommand(plan.to)}`);
+      log(`未设置 RELEASE_ANNOUNCE_KEY，交由 GitHub Actions（release-deploy.yml）发送；如需本地手动发送可设置密钥后运行：\n  ${announceCommand(plan.to)}`);
     } else {
       log(`→ 发送方案 A 更新提醒（共 ${range.announcements.length} 条）`);
       try {
@@ -368,8 +349,7 @@ export async function release(
     }
   }
 
-  const tagged = followUps(o, range, { workersFailed, announceFailed, announcePending }, log);
-  if (workersFailed) return 'workers-failed';
+  const tagged = followUps(o, range, { announceFailed, announcePending }, log);
   if (announceFailed) return 'announce-failed';
   return tagged ? 'released' : 'tag-failed';
 }
@@ -396,7 +376,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
       run: (cmd, argv) => execFileSync(cmd, argv, { cwd, stdio: 'inherit' }),
       stagingUrl: value('--staging-url') ?? process.env.QQBOT_STAGING_VERSION_URL,
       skipStagingCheck: args.includes('--skip-staging-check'),
-      skipWorkers: args.includes('--skip-workers'),
       target: value('--commit'),
       create: args.includes('--create'),
       apply: args.includes('--yes'),

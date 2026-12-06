@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { mkTmp } from './tmp-dir.ts';
-import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createFauxCore, fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import type { StreamFn } from '@earendil-works/pi-agent-core';
 import { systemTrace, traceText, type GroupTurnLog } from '../src/group-agent/turn-log.ts';
@@ -12,7 +12,7 @@ import { withModelIdentity } from '../src/group-agent/prompt.ts';
 import {
   DEFAULT_VARIANT, IMAGE_OMITTED_TEXT, JOURNAL_NAME, RECORDED, REPO_ROOT, TRACES_NAME, UNAVAILABLE_TEXT, correctionsFrom, directStream, execute, exportSql,
   exportTraces, inferRole, outDirProblem, parseLabels, parseTraces, parseVariant, productionToolDefs, readOnlySelect, recordedCalls, replayTurn, runReplay, skipReason,
-  summarize, tracedSystem, withThinking, wranglerArgs, type ReplayRecord, type Variant,
+  summarize, tracedSystem, withThinking, type ReplayRecord, type Variant,
 } from '../eval/trace-replay.ts';
 
 // Synthetic data only: no real group, member, nickname or chat text.
@@ -202,7 +202,7 @@ test('output directories must be new and outside the repository, links resolved'
   assert.match(outDirProblem(path.join(base, 'link', 'x'))!, /仓库里/);
 });
 
-test('export runs only one keyset SELECT per page and writes one trace per line', async () => {
+test('export runs only one keyset SELECT per page on local read-only SQLite and writes one trace per line', async () => {
   const sql = exportSql({ from: '2026-10-01', to: '2026-10-24', page: 2, after: { at: '2026-10-02T00:00:00.000Z', grp: 'g-test', turnId: '9001' } });
   assert.ok(readOnlySelect(sql));
   assert.match(sql, /^SELECT grp, turn_id, at, truncated, trace FROM group_agent_traces WHERE day >= '2026-10-01' AND day <= '2026-10-24' AND \(at, grp, turn_id\) > /);
@@ -210,29 +210,46 @@ test('export runs only one keyset SELECT per page and writes one trace per line'
   assert.equal(readOnlySelect('DELETE FROM group_agent_traces'), false);
   assert.throws(() => exportSql({ from: "2026-10-01' OR 1=1 --", to: '2026-10-24', page: 1 }));
   assert.throws(() => exportSql({ from: '2026-10-01', to: '2026-10-24', page: 1, after: { at: "x'", grp: 'g', turnId: '1' } }));
-  const args = wranglerArgs('production', sql);
-  assert.deepEqual(args.slice(0, 6), ['wrangler', 'd1', 'execute', 'qqbot-database', '--remote', '--json']);
-  assert.ok(args.includes('--env'));
 
-  const pages = [
-    [{ grp: 'g-test', turn_id: '1', at: '2026-10-02T00:00:00.000Z', trace: JSON.stringify(trace({ id: '1' })) }, { grp: 'g-test', turn_id: '2', at: '2026-10-02T00:00:01.000Z', trace: JSON.stringify(trace({ id: '2' })) }],
-    [{ grp: 'g-test', turn_id: '3', at: '2026-10-02T00:00:02.000Z', trace: JSON.stringify(trace({ id: '3' })) }],
-  ];
-  const sent: string[][] = [];
-  const out = path.join(tmp(), 'export');
-  const rows = await exportTraces({ env: 'staging', from: '2026-10-01', to: '2026-10-24', page: 2, out, print: false }, {
-    run: async a => { sent.push(a); return JSON.stringify([{ results: pages[sent.length - 1] ?? [], success: true }]); }, stderr: () => {}, stdout: () => {},
+  const base = tmp();
+  const dbPath = path.join(base, 'qqbot.sqlite');
+  const db = new DatabaseSync(dbPath);
+  db.exec('CREATE TABLE group_agent_traces (grp TEXT NOT NULL, turn_id TEXT NOT NULL, day TEXT NOT NULL, at TEXT NOT NULL, truncated INTEGER NOT NULL DEFAULT 0, trace TEXT NOT NULL, PRIMARY KEY (grp, turn_id))');
+  const insert = db.prepare('INSERT INTO group_agent_traces (grp, turn_id, day, at, truncated, trace) VALUES (?, ?, ?, ?, 0, ?)');
+  insert.run('g-test', '1', '2026-10-02', '2026-10-02T00:00:00.000Z', JSON.stringify(trace({ id: '1' })));
+  insert.run('g-test', '2', '2026-10-02', '2026-10-02T00:00:01.000Z', JSON.stringify(trace({ id: '2' })));
+  insert.run('g-test', '3', '2026-10-02', '2026-10-02T00:00:02.000Z', JSON.stringify(trace({ id: '3' })));
+  db.close();
+
+  const out = path.join(base, 'export');
+  const rows = await exportTraces({ env: 'staging', db: dbPath, from: '2026-10-01', to: '2026-10-24', page: 2, out, print: false }, {
+    stderr: () => {}, stdout: () => {},
   });
   assert.equal(rows, 3);
-  assert.equal(sent.length, 2);
-  assert.match(sent[1]!.at(-1)!, /> \('2026-10-02T00:00:01.000Z', 'g-test', '2'\)/);
   assert.deepEqual(fs.readFileSync(path.join(out, TRACES_NAME), 'utf8').trim().split('\n').map(l => JSON.parse(l).id), ['1', '2', '3']);
   assert.equal(fs.statSync(out).mode & 0o777, 0o700);
-  await assert.rejects(() => exportTraces({ env: 'staging', from: '2026-10-01', to: '2026-10-24', page: 2, out, print: false }, { run: async () => '[]', stderr: () => {}, stdout: () => {} }), /已存在/);
-  await assert.rejects(() => exportTraces({ env: 'staging', from: '2026-10-01', to: '2026-10-24', page: 2, out: path.join(REPO_ROOT, 'x'), print: false }, { run: async () => '[]', stderr: () => {}, stdout: () => {} }), /仓库里/);
+
+  const seenSql: string[] = [];
+  const out2 = path.join(base, 'export-pages');
+  const ro = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    const rows2 = await exportTraces({ env: 'staging', from: '2026-10-01', to: '2026-10-24', page: 2, out: out2, print: false }, {
+      select: s => { seenSql.push(s); return ro.prepare(s).all().map(r => ({ ...r })) as Record<string, unknown>[]; },
+      stderr: () => {},
+      stdout: () => {},
+    });
+    assert.equal(rows2, 3);
+    assert.equal(seenSql.length, 2);
+    assert.match(seenSql[1]!, /> \('2026-10-02T00:00:01.000Z', 'g-test', '2'\)/);
+  } finally {
+    ro.close();
+  }
+
+  await assert.rejects(() => exportTraces({ env: 'staging', db: dbPath, from: '2026-10-01', to: '2026-10-24', page: 2, out, print: false }, { stderr: () => {}, stdout: () => {} }), /已存在/);
+  await assert.rejects(() => exportTraces({ env: 'staging', db: dbPath, from: '2026-10-01', to: '2026-10-24', page: 2, out: path.join(REPO_ROOT, 'x'), print: false }, { stderr: () => {}, stdout: () => {} }), /仓库里/);
   const printed: string[] = [];
-  await exportTraces({ env: 'staging', from: '2026-10-01', to: '2026-10-24', page: 20, limit: 5, out: '', print: true }, { run: async () => { throw new Error('never'); }, stderr: () => {}, stdout: t => printed.push(t) });
-  assert.match(printed[0]!, /^npx wrangler d1 execute qqbot-database-staging --remote --json --config group-agent\/wrangler.jsonc --command 'SELECT .* LIMIT 5'/);
+  await exportTraces({ env: 'staging', db: dbPath, from: '2026-10-01', to: '2026-10-24', page: 20, limit: 5, out: '', print: true }, { stderr: () => {}, stdout: t => printed.push(t) });
+  assert.match(printed[0]!, /^sqlite3 -readonly .+ 'SELECT .* LIMIT 5'/);
 });
 
 test('roles, skips, variants and corrections', () => {

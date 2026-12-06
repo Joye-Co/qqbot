@@ -16,7 +16,6 @@ import { applyMigrations, openNodeSqlite } from '../src/server/sqlite.js';
 import { createAppServer } from '../src/server/qqbot-app.js';
 import { createConnectorServer } from '../src/server/qqbot-connector.js';
 import { configuredAsk } from '../src/web-agent/edge-ask.js';
-import { filterD1ExportSql, importD1ToSqlite, verifySqliteFile } from '../scripts/migrate-cf-to-vps.js';
 
 const MIGRATIONS_DIR = path.join(process.cwd(), 'gateway/migrations');
 
@@ -384,75 +383,6 @@ test('configuredAsk direct DeepSeek uses deepseek-flash and api.deepseek.com whe
     assert.ok(res.text.includes('DeepSeek'));
   } finally {
     globalThis.fetch = origFetch;
-  }
-});
-
-test('filterD1ExportSql & importD1ToSqlite handle FTS5 shadow tables, triggers, projection_revision, and multi-line SQL', async () => {
-  const sampleDump = [
-    'PRAGMA defer_foreign_keys=true;',
-    'BEGIN TRANSACTION;',
-    'INSERT INTO "_cf_KV" VALUES("k","v");',
-    'INSERT INTO "d1_migrations" VALUES(1,"0001_init.sql","2026-01-01");',
-    `INSERT INTO "entries" (id, title, conclusion, type, as_of, status, created_at, updated_at) VALUES('e-1','VPS 指南','多行正文\n第二行','method','2026-01-01','published','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z');`,
-    `INSERT INTO "entries_fts_config" VALUES('version',4);`,
-    `INSERT INTO "entries_fts_data" VALUES(1,X'00');`,
-    `INSERT INTO "entries_fts_content" VALUES(1,'e-1','VPS 指南 多行正文');`,
-    `INSERT INTO "group_messages" VALUES(1,10001,'000000000000000000000001','2026-12-01T00:00:00.000Z','2026-12-01','user',20002,'Alice','请问如何迁移 Cloudflare',0,NULL,NULL,0,0,0,0,NULL,'ingest','2026-12-01T00:00:00.000Z');`,
-    `INSERT INTO "group_messages_fts_config" VALUES('version',4);`,
-    `INSERT INTO "group_messages_fts_content" VALUES(1,'请问如何迁移 Cloudflare');`,
-    `INSERT INTO "projection_revisions" VALUES('entries',42,'2026-12-01T00:00:00.000Z');`,
-    `INSERT INTO "sqlite_sequence" VALUES('group_messages',1);`,
-    'COMMIT;',
-  ].join('\n');
-
-  const filtered = filterD1ExportSql(sampleDump);
-  assert.ok(!filtered.sql.includes('"_cf_KV"'));
-  assert.ok(!filtered.sql.includes('"d1_migrations"'));
-  assert.ok(!filtered.sql.includes('"entries_fts_config"'));
-  assert.ok(!filtered.sql.includes('"entries_fts_data"'));
-  assert.ok(filtered.sql.includes('INSERT OR IGNORE INTO "entries_fts"(rowid, entry_id, body) VALUES'));
-  assert.ok(filtered.sql.includes('INSERT OR IGNORE INTO "group_messages_fts"(rowid, text) VALUES'));
-  assert.ok(filtered.sql.includes('INSERT OR REPLACE INTO "projection_revisions"'));
-  assert.ok(filtered.sql.includes('INSERT OR REPLACE INTO "sqlite_sequence"'));
-
-  const dir = makeTempDir('qqbot-d1import-');
-  try {
-    const dumpPath = path.join(dir, 'dump.sql');
-    const sqlitePath = path.join(dir, 'imported.sqlite');
-    await fsp.writeFile(dumpPath, sampleDump, 'utf8');
-    const { verify } = await importD1ToSqlite({
-      dumpFile: dumpPath,
-      outPath: sqlitePath,
-      migrationsDir: MIGRATIONS_DIR,
-    });
-    assert.equal(verify.integrityCheck, 'ok');
-    assert.equal(verify.foreignKeyViolations, 0);
-    assert.equal(verify.tableCounts.entries, 1);
-    assert.equal(verify.tableCounts.group_messages, 1);
-
-    const verifiedAgain = verifySqliteFile(sqlitePath);
-    assert.equal(verifiedAgain.integrityCheck, 'ok');
-
-    const db = openNodeSqlite(sqlitePath);
-    try {
-      const ftsEntry = db.prepare(`SELECT entry_id FROM entries_fts WHERE entries_fts MATCH '"多行正"'`).all() as Array<{ entry_id: string }>;
-      assert.equal(ftsEntry[0]?.entry_id, 'e-1');
-
-      const ftsMsg = db.prepare(`SELECT rowid FROM group_messages_fts WHERE group_messages_fts MATCH '"如何迁"'`).all() as Array<{ rowid: number }>;
-      assert.equal(ftsMsg.length, 1);
-
-      // Verify recreated group_messages_fts_i trigger indexes subsequent writes.
-      db.prepare(
-        `INSERT INTO group_messages (group_id, id, at, day, role, user_id, nick, text, truncated, source, ingested_at)
-         VALUES (10001, '000000000000000000000002', '2026-12-01T00:01:00.000Z', '2026-12-01', 'bot', 20002, 'Bot', '使用节点脚本迁移', 0, 'ingest', '2026-12-01T00:01:00.000Z')`,
-      ).run();
-      const postTrigger = db.prepare(`SELECT rowid FROM group_messages_fts WHERE group_messages_fts MATCH '"脚本迁"'`).all();
-      assert.equal(postTrigger.length, 1);
-    } finally {
-      db.close();
-    }
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

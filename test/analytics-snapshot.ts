@@ -15,7 +15,7 @@ import {
 } from '../src/analytics/umami-summary.js';
 import {
   SELECT_SNAPSHOTS_SQL, assertSnapshotTarget, readAnalyticsSnapshots, melbourneDay, scheduledSnapshotDay, scheduledWeekDue,
-  snapshotD1Args, snapshotDatabaseName, snapshotUpsertSql, upsertSnapshot,
+  snapshotSqlitePath, snapshotUpsertSql, upsertSnapshot,
 } from '../src/analytics/snapshot.js';
 
 const TZ = 'Australia/Melbourne';
@@ -244,9 +244,11 @@ test('the read defaults to the last 7 Melbourne days and does not mix week rows'
   await assert.rejects(() => readAnalyticsSnapshots(sql, new URLSearchParams({ from: '2026-10-01' }), now), /from 和 to/);
   await assert.rejects(() => readAnalyticsSnapshots(sql, new URLSearchParams({ from: '2026-13-01', to: '2026-13-02' }), now), /YYYY-MM-DD/);
   await assert.rejects(() => readAnalyticsSnapshots(sql, new URLSearchParams({ from: '2024-01-01', to: '2026-01-01' }), now), /366/);
-  assert.equal(snapshotDatabaseName({}), null);
-  assert.equal(snapshotDatabaseName({ ANALYTICS_SNAPSHOT_DATABASE: 'qqbot-database' }), 'qqbot-database');
-  assert.throws(() => snapshotDatabaseName({ ANALYTICS_SNAPSHOT_DATABASE: 'qqbot-database; rm' }));
+  assert.equal(snapshotSqlitePath({}), null);
+  assert.equal(snapshotSqlitePath({ QQBOT_SQLITE_PATH: '/srv/qqbot/prod/db/qqbot.sqlite' }), path.resolve('/srv/qqbot/prod/db/qqbot.sqlite'));
+  assert.equal(snapshotSqlitePath({ QQBOT_DATA_DIR: '/srv/qqbot/staging' }), path.resolve('/srv/qqbot/staging/db/qqbot.sqlite'));
+  assert.equal(snapshotSqlitePath({ QQBOT_DATA_DIR: '/srv/qqbot/staging' }, '/tmp/override.sqlite'), path.resolve('/tmp/override.sqlite'));
+  assert.throws(() => snapshotSqlitePath({ QQBOT_SQLITE_PATH: '/tmp/bad\npath.sqlite' }));
 });
 
 test('edge: /api/admin/analytics-snapshot is admin-only and never calls out', async () => {
@@ -293,41 +295,42 @@ test('edge: /api/admin/analytics-snapshot is admin-only and never calls out', as
 });
 
 // #1661: production analytics_snapshots stayed at 0 rows. The only writer is this script, and without
-// ANALYTICS_SNAPSHOT_DATABASE it exits 0. A scheduled run must fail closed, offline, before umami or wrangler.
-test('#1661 a scheduled snapshot exits 1 when the database name is missing and does not call wrangler', () => {
+// a SQLite target it exits 0. A scheduled run must fail closed, offline, before umami.
+test('#1661 a scheduled snapshot exits 1 when the SQLite path is missing', () => {
   const run = spawnSync(process.execPath, [...TS_NODE_ARGS, 'scripts/analytics-weekly.ts', 'day', '--snapshot'], {
     encoding: 'utf8',
     env: { PATH: process.env.PATH ?? '', NODE_PATH: process.env.NODE_PATH ?? '' },
   });
   assert.equal(run.status, 1);
   assert.equal(run.stdout, '');
-  assert.match(run.stderr ?? '', /未设置 ANALYTICS_SNAPSHOT_DATABASE/);
+  assert.match(run.stderr ?? '', /未设置 --db、QQBOT_SQLITE_PATH 或 QQBOT_DATA_DIR/);
   assert.doesNotMatch(`${run.stdout ?? ''}\n${run.stderr ?? ''}`, /wrangler|umami 登录|缺少 UMAMI/);
 });
 
-test('#1661 --if-due still refuses a missing database before it looks at the weekday', () => {
+test('#1661 --if-due still refuses a missing SQLite path before it looks at the weekday', () => {
   const run = spawnSync(process.execPath, [...TS_NODE_ARGS, 'scripts/analytics-weekly.ts', 'week', '--snapshot', '--if-due'], {
     encoding: 'utf8',
     env: { PATH: process.env.PATH ?? '', NODE_PATH: process.env.NODE_PATH ?? '' },
   });
   assert.equal(run.status, 1);
-  assert.match(run.stderr ?? '', /未设置 ANALYTICS_SNAPSHOT_DATABASE/);
+  assert.match(run.stderr ?? '', /未设置 --db、QQBOT_SQLITE_PATH 或 QQBOT_DATA_DIR/);
   assert.doesNotMatch(run.stderr ?? '', /墨尔本周一/);
 });
 
-test('#1661 the scheduled target names one database and records the completed Melbourne day', () => {
-  assert.throws(() => assertSnapshotTarget({}), /未设置 ANALYTICS_SNAPSHOT_DATABASE/);
-  assert.throws(() => assertSnapshotTarget({ ANALYTICS_SNAPSHOT_DATABASE: 'qqbot-database', ANALYTICS_SNAPSHOT_ENV: 'production' }), /只能是 staging/);
-  const prod = snapshotD1Args({ ANALYTICS_SNAPSHOT_DATABASE: 'qqbot-database' }, { file: 'snapshot.sql' });
-  assert.deepEqual(prod.slice(0, 6), ['wrangler', 'd1', 'execute', 'qqbot-database', '--remote', '--yes']);
-  assert.equal(prod.includes('--env'), false);
-  assert.equal(prod.at(-1), 'gateway/wrangler.jsonc');
-  const staging = snapshotD1Args({
-    ANALYTICS_SNAPSHOT_DATABASE: 'qqbot-database-staging', ANALYTICS_SNAPSHOT_ENV: 'staging', ANALYTICS_SNAPSHOT_LOCAL: '1',
-  }, { command: 'SELECT 1' });
-  assert.equal(staging.includes('--local'), true);
-  assert.equal(staging.includes('--remote'), false);
-  assert.deepEqual(staging.slice(-2), ['--env', 'staging']);
+test('#1661 the scheduled target resolves local SQLite and records the completed Melbourne day', () => {
+  assert.throws(() => assertSnapshotTarget({}), /未设置 --db、QQBOT_SQLITE_PATH 或 QQBOT_DATA_DIR/);
+  assert.deepEqual(
+    assertSnapshotTarget({ QQBOT_SQLITE_PATH: '/srv/qqbot/prod/db/qqbot.sqlite' }),
+    { dbPath: path.resolve('/srv/qqbot/prod/db/qqbot.sqlite') },
+  );
+  assert.deepEqual(
+    assertSnapshotTarget({ QQBOT_DATA_DIR: '/srv/qqbot/staging' }),
+    { dbPath: path.resolve('/srv/qqbot/staging/db/qqbot.sqlite') },
+  );
+  assert.deepEqual(
+    assertSnapshotTarget({ QQBOT_DATA_DIR: '/srv/qqbot/staging' }, '/tmp/explicit.sqlite'),
+    { dbPath: path.resolve('/tmp/explicit.sqlite') },
+  );
   // 14:20 UTC is 01:20 the next calendar day in Melbourne while daylight saving holds (UTC+11).
   assert.equal(scheduledSnapshotDay(Date.parse('2026-11-06T14:20:00.000Z')), '2026-11-06');
   assert.equal(scheduledWeekDue(Date.parse('2026-11-06T14:20:00.000Z')), false);
@@ -335,7 +338,7 @@ test('#1661 the scheduled target names one database and records the completed Me
   assert.equal(scheduledWeekDue(Date.parse('2026-11-08T14:20:00.000Z')), true);
 });
 
-test('#1661 the in-repo schedule stays off the secretless self-hosted pool', () => {
+test('#1661 the in-repo schedule stays off the secretless self-hosted pool and reads local SQLite', () => {
   const text = fs.readFileSync('.github/workflows/analytics-snapshot.yml', 'utf8').replace(/\r\n/g, '\n');
   const code = text.split('\n').filter((line) => !line.trimStart().startsWith('#')).join('\n');
   assert.doesNotMatch(code, /pull_request:/);
@@ -346,12 +349,12 @@ test('#1661 the in-repo schedule stays off the secretless self-hosted pool', () 
   assert.deepEqual([...code.matchAll(/runs-on:\s*(.+)/g)].map((m) => m[1].trim()), ['ubuntu-24.04']);
   assert.doesNotMatch(code, /CI_RUNS_ON|self-hosted/);
   assert.match(code, /ANALYTICS_SNAPSHOT_ENABLED == '1'/);
-  assert.match(code, /qqbot-database-staging/);
-  assert.match(code, /qqbot-database/);
+  assert.match(code, /QQBOT_SQLITE_PATH/);
+  assert.match(code, /\/srv\/qqbot\/prod/);
+  assert.match(code, /\/srv\/qqbot\/staging/);
   assert.match(code, /pnpm exec tsx scripts\/analytics-weekly\.ts day --snapshot/);
   assert.match(code, /pnpm exec tsx scripts\/analytics-weekly\.ts week --snapshot --if-due/);
   assert.match(code, /secrets\.UMAMI_PASSWORD/);
-  assert.match(code, /secrets\.CLOUDFLARE_API_TOKEN/);
   assert.doesNotMatch(code, /UMAMI_PASSWORD:\s*['"][^$\s{]/);
   assert.doesNotMatch(code, /--local/);
   assert.match(code, /persist-credentials: false/);

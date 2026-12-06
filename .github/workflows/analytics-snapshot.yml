@@ -2,8 +2,8 @@ name: Analytics snapshot
 
 # #1661. After Melbourne midnight, write yesterday's completed day into analytics_snapshots.
 # On a Melbourne Monday also write the previous week. The job is skipped until the repository
-# variable ANALYTICS_SNAPSHOT_ENABLED is 1. Umami credentials stay in repository secrets, not
-# in the Worker.
+# variable ANALYTICS_SNAPSHOT_ENABLED is 1. Umami credentials stay in repository secrets.
+# Writes directly to local SQLite (`QQBOT_SQLITE_PATH` / `QQBOT_DATA_DIR`).
 # GitHub-hosted ubuntu only. The self-hosted pool stays secretless.
 
 on:
@@ -28,20 +28,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - database: qqbot-database
-            wrangler_env: ''
-          - database: qqbot-database-staging
-            wrangler_env: staging
+          - env_name: prod
+            data_dir: /srv/qqbot/prod
+          - env_name: staging
+            data_dir: /srv/qqbot/staging
     env:
-      ANALYTICS_SNAPSHOT_DATABASE: ${{ matrix.database }}
-      ANALYTICS_SNAPSHOT_ENV: ${{ matrix.wrangler_env }}
+      QQBOT_DATA_DIR: ${{ matrix.data_dir }}
+      QQBOT_SQLITE_PATH: ${{ matrix.data_dir }}/db/qqbot.sqlite
       UMAMI_URL: ${{ secrets.UMAMI_URL }}
       UMAMI_USERNAME: ${{ secrets.UMAMI_USERNAME }}
       UMAMI_PASSWORD: ${{ secrets.UMAMI_PASSWORD }}
       UMAMI_WEBSITE_ID: ${{ secrets.UMAMI_WEBSITE_ID }}
       ANALYTICS_EXCLUDE_ACCOUNTS: ${{ secrets.ANALYTICS_EXCLUDE_ACCOUNTS }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:

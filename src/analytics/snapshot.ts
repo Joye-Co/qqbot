@@ -1,7 +1,8 @@
 /**
- * Nightly site snapshot stored in D1 (#1092). scripts/analytics-weekly.ts upserts one row.
+ * Nightly site snapshot stored in SQLite (#1092). scripts/analytics-weekly.ts upserts one row.
  * This module only reads and writes SQL. It does not open a network connection.
  */
+import path from 'node:path';
 import type { SqlDb, SqlValue } from '../db/sql.js';
 
 export const SNAPSHOT_BASIS_VERSION = '2026-11-02';
@@ -162,16 +163,24 @@ export async function upsertSnapshot(sql: SqlDb, row: AnalyticsSnapshotRow): Pro
   await sql.prepare(UPSERT_SNAPSHOT_SQL).bind(...snapshotValues(row)).run();
 }
 
-/** Library name only. Empty means the nightly script keeps the JSON file and skips D1. */
-export function snapshotDatabaseName(env: Record<string, string | undefined>): string | null {
-  const name = env.ANALYTICS_SNAPSHOT_DATABASE?.trim() ?? '';
-  if (!name) return null;
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) throw new Error('ANALYTICS_SNAPSHOT_DATABASE 只能是库名');
-  return name;
-}
-
-export function snapshotUsesLocal(env: Record<string, string | undefined>): boolean {
-  return env.ANALYTICS_SNAPSHOT_LOCAL === '1';
+/** Local SQLite path for snapshot reads/writes. Null means the script writes JSON/stdout and skips SQLite. */
+export function snapshotSqlitePath(env: Record<string, string | undefined>, dbFlag?: string): string | null {
+  const rawDb = dbFlag?.trim() ?? '';
+  if (rawDb) {
+    if (/[\u0000\r\n]/.test(rawDb)) throw new SnapshotTargetError('--db 路径包含非法字符');
+    return rawDb === ':memory:' || rawDb.startsWith('file:') ? rawDb : path.resolve(rawDb);
+  }
+  const envPath = env.QQBOT_SQLITE_PATH?.trim() ?? '';
+  if (envPath) {
+    if (/[\u0000\r\n]/.test(envPath)) throw new SnapshotTargetError('QQBOT_SQLITE_PATH 包含非法字符');
+    return envPath === ':memory:' || envPath.startsWith('file:') ? envPath : path.resolve(envPath);
+  }
+  const envDataDir = env.QQBOT_DATA_DIR?.trim() ?? '';
+  if (envDataDir) {
+    if (/[\u0000\r\n]/.test(envDataDir)) throw new SnapshotTargetError('QQBOT_DATA_DIR 包含非法字符');
+    return path.resolve(envDataDir, 'db', 'qqbot.sqlite');
+  }
+  return null;
 }
 
 export class SnapshotTargetError extends Error {}
@@ -191,29 +200,14 @@ export function scheduledWeekDue(now: number): boolean {
 }
 
 export interface SnapshotTarget {
-  database: string;
-  local: boolean;
-  wranglerEnv: 'staging' | null;
+  dbPath: string;
 }
 
-/** A scheduled run must name the D1 database. Unset is a failure, not a skipped success (#1661). */
-export function assertSnapshotTarget(env: Record<string, string | undefined>): SnapshotTarget {
-  const database = snapshotDatabaseName(env);
-  if (!database) throw new SnapshotTargetError('未设置 ANALYTICS_SNAPSHOT_DATABASE，定时快照不能把没写入当成成功');
-  const raw = env.ANALYTICS_SNAPSHOT_ENV?.trim() ?? '';
-  if (raw && raw !== 'staging') throw new SnapshotTargetError('ANALYTICS_SNAPSHOT_ENV 只能是 staging');
-  return { database, local: snapshotUsesLocal(env), wranglerEnv: raw === 'staging' ? 'staging' : null };
-}
-
-/** argv after `npx`. Does not spawn wrangler. `--env staging` is the only environment this will add. */
-export function snapshotD1Args(env: Record<string, string | undefined>, input: { file?: string; command?: string }): string[] {
-  const target = assertSnapshotTarget(env);
-  const args = ['wrangler', 'd1', 'execute', target.database, target.local ? '--local' : '--remote'];
-  if (input.file) args.push('--yes', '--file', input.file);
-  if (input.command !== undefined) args.push('--json', '--command', input.command);
-  args.push('--config', 'gateway/wrangler.jsonc');
-  if (target.wranglerEnv) args.push('--env', target.wranglerEnv);
-  return args;
+/** A scheduled run must name a local SQLite target. Unset is a failure, not a skipped success (#1661). */
+export function assertSnapshotTarget(env: Record<string, string | undefined>, dbFlag?: string): SnapshotTarget {
+  const dbPath = snapshotSqlitePath(env, dbFlag);
+  if (!dbPath) throw new SnapshotTargetError('未设置 --db、QQBOT_SQLITE_PATH 或 QQBOT_DATA_DIR，定时快照不能把没写入当成成功');
+  return { dbPath };
 }
 
 function rangeOf(params: URLSearchParams, now: number): { period: 'day' | 'week'; from: string; to: string } {

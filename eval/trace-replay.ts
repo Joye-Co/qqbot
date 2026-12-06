@@ -1,13 +1,13 @@
 /**
- * Replay cloud group turns from their D1 traces (#1153): the frozen prompt, the production tool definitions for the
+ * Replay group turns from their SQLite traces (#1153): the frozen prompt, the production tool definitions for the
  * role, tool results taken from the trace, and variants of model, thinking level and system prompt.
  * `export` only prints and runs a read-only SELECT; real traces stay in a private directory outside the repository.
  * Not part of CI. Tests use a fake stream.
  */
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openLocalSqlDb, resolveSqlitePath } from '../src/db/local-db.js';
 import type { StreamFn } from '@earendil-works/pi-agent-core';
 import type { Model, ThinkingLevel } from '@earendil-works/pi-ai';
 import { streamSimple } from '@earendil-works/pi-ai/api/openai-completions';
@@ -82,19 +82,16 @@ const ROLES: readonly GroupRole[] = ['member', 'manager', 'admin'];
 const THINKING = ['default', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const;
 export type Thinking = (typeof THINKING)[number];
 
-// ---------- export (read-only) ----------
+// ---------- export (read-only local SQLite) ----------
 
-export const EXPORT_ENVS = {
-  staging: { db: 'qqbot-database-staging', args: ['--config', 'group-agent/wrangler.jsonc'] },
-  production: { db: 'qqbot-database', args: ['--config', 'group-agent/wrangler.jsonc', '--env', 'production'] },
-} as const;
+export const EXPORT_ENVS = { staging: true, production: true } as const;
 export type ExportEnv = keyof typeof EXPORT_ENVS;
 export interface ExportCursor { at: string; grp: string; turnId: string }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const SAFE = { at: /^[0-9TZ:.+-]{10,40}$/, grp: /^[A-Za-z0-9_-]{1,80}$/, turnId: /^[A-Za-z0-9_-]{1,80}$/ };
 
-/** wrangler takes no bound values, so every literal is checked against a narrow shape before it is spelled out. */
+/** Every literal is checked against a narrow shape before it is spelled out. */
 export function exportSql(input: { from: string; to: string; page: number; after?: ExportCursor }): string {
   if (!DAY.test(input.from) || !DAY.test(input.to) || input.from > input.to) throw new Error('--from / --to 必须是 YYYY-MM-DD，且 from 不晚于 to');
   if (!Number.isSafeInteger(input.page) || input.page < 1 || input.page > 500) throw new Error('每页行数必须是 1 到 500');
@@ -105,31 +102,12 @@ export function exportSql(input: { from: string; to: string; page: number; after
   return `SELECT grp, turn_id, at, truncated, trace FROM group_agent_traces WHERE ${where.join(' AND ')} ORDER BY at, grp, turn_id LIMIT ${input.page}`;
 }
 
-/** Only one SELECT statement ever reaches wrangler. */
+/** Only one read-only SELECT statement is allowed. */
 export function readOnlySelect(sql: string): boolean {
   return /^SELECT\s/i.test(sql) && !sql.includes(';') && !/\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE|PRAGMA|ATTACH|VACUUM)\b/i.test(sql.replace(/'[^']*'/g, "''"));
 }
 
-export function wranglerArgs(env: ExportEnv, sql: string): string[] {
-  if (!readOnlySelect(sql)) throw new Error('只允许一条 SELECT');
-  const target = EXPORT_ENVS[env];
-  return ['wrangler', 'd1', 'execute', target.db, '--remote', '--json', ...target.args, '--command', sql];
-}
-
-const shellQuote = (arg: string) => /^[A-Za-z0-9_./=-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`;
-export const commandLine = (args: readonly string[]) => ['npx', ...args].map(shellQuote).join(' ');
-
-/** Rows of `wrangler d1 execute --json`: an array of results, each with its rows. */
-export function wranglerRows(stdout: string): Record<string, unknown>[] {
-  const start = stdout.indexOf('[');
-  if (start === -1) throw new Error('wrangler 没有输出 JSON');
-  const parsed = JSON.parse(stdout.slice(start)) as { results?: unknown[]; success?: boolean; error?: unknown }[];
-  if (!Array.isArray(parsed)) throw new Error('wrangler 输出不是数组');
-  return parsed.flatMap(part => {
-    if (part?.success === false) throw new Error('wrangler 报告查询失败');
-    return Array.isArray(part?.results) ? part.results as Record<string, unknown>[] : [];
-  });
-}
+export const shellQuote = (arg: string) => /^[A-Za-z0-9_./=-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`;
 
 /**
  * A directory for real traces or replay output: new (unless resuming), with an existing parent, and outside the
@@ -148,47 +126,52 @@ export function outDirProblem(dir: string, options: { resume?: boolean; repoRoot
   return undefined;
 }
 
-export type RunWrangler = (args: string[]) => Promise<string>;
+export interface ExportPlan { env: ExportEnv; db?: string; from: string; to: string; limit?: number; page: number; out: string; print: boolean }
 
-export const runWrangler: RunWrangler = args => new Promise((resolve, reject) => {
-  // No shell: the SQL is one argv entry. cwd is the repo root so --config resolves.
-  execFile('npx', args, { cwd: REPO_ROOT, maxBuffer: 512 * 1024 * 1024 }, (error, stdout) => error ? reject(new Error(`wrangler 失败：${error.message.slice(0, 300)}`)) : resolve(stdout));
-});
+export type TraceSelector = (sql: string) => Promise<Record<string, unknown>[]> | Record<string, unknown>[];
 
-export interface ExportPlan { env: ExportEnv; from: string; to: string; limit?: number; page: number; out: string; print: boolean }
-
-/** Pages of one SELECT each, written as one trace JSON per line. Returns how many rows were written. */
-export async function exportTraces(plan: ExportPlan, io: { run?: RunWrangler; stderr: (text: string) => void; stdout: (text: string) => void }): Promise<number> {
-  const first = wranglerArgs(plan.env, exportSql({ from: plan.from, to: plan.to, page: Math.min(plan.page, plan.limit ?? plan.page) }));
+/** Pages of one SELECT each from local read-only SQLite, written as one trace JSON per line. Returns how many rows were written. */
+export async function exportTraces(
+  plan: ExportPlan,
+  io: { select?: TraceSelector; env?: NodeJS.ProcessEnv; stderr: (text: string) => void; stdout: (text: string) => void },
+): Promise<number> {
+  const dbPath = resolveSqlitePath({ db: plan.db, env: plan.env, processEnv: io.env });
+  const firstSql = exportSql({ from: plan.from, to: plan.to, page: Math.min(plan.page, plan.limit ?? plan.page) });
+  if (!readOnlySelect(firstSql)) throw new Error('只允许一条 SELECT');
   if (plan.print) {
-    io.stdout(`${commandLine(first)}\n（之后每页把上一页最后一行的 (at, grp, turn_id) 作为游标，直到不足一页或到 --limit）`);
+    io.stdout(`sqlite3 -readonly ${shellQuote(dbPath)} ${shellQuote(firstSql)}\n（之后每页把上一页最后一行的 (at, grp, turn_id) 作为游标，直到不足一页或到 --limit）`);
     return 0;
   }
   const problem = outDirProblem(plan.out);
   if (problem) throw new Error(problem);
-  fs.mkdirSync(plan.out, { mode: 0o700 });
-  const file = path.join(plan.out, TRACES_NAME);
-  const run = io.run ?? runWrangler;
-  let after: ExportCursor | undefined;
-  let written = 0, skipped = 0;
-  for (;;) {
-    const page = Math.min(plan.page, plan.limit === undefined ? plan.page : plan.limit - written);
-    if (page <= 0) break;
-    const args = wranglerArgs(plan.env, exportSql({ from: plan.from, to: plan.to, page, ...(after ? { after } : {}) }));
-    io.stderr(commandLine(args));
-    const rows = wranglerRows(await run(args));
-    for (const row of rows) {
-      let trace: unknown;
-      try { trace = JSON.parse(String(row.trace)); } catch { skipped += 1; continue; }
-      appendJournalLine(file, JSON.stringify(trace));
-      written += 1;
+  const local = io.select ? undefined : openLocalSqlDb(dbPath, { readOnly: true });
+  try {
+    fs.mkdirSync(plan.out, { mode: 0o700 });
+    const file = path.join(plan.out, TRACES_NAME);
+    const select: TraceSelector = io.select ?? (sql => local!.raw.prepare(sql).all().map(r => ({ ...r })) as Record<string, unknown>[]);
+    let after: ExportCursor | undefined;
+    let written = 0, skipped = 0;
+    for (;;) {
+      const page = Math.min(plan.page, plan.limit === undefined ? plan.page : plan.limit - written);
+      if (page <= 0) break;
+      const sql = exportSql({ from: plan.from, to: plan.to, page, ...(after ? { after } : {}) });
+      if (!readOnlySelect(sql)) throw new Error('只允许一条 SELECT');
+      const rows = await select(sql);
+      for (const row of rows) {
+        let trace: unknown;
+        try { trace = JSON.parse(String(row.trace)); } catch { skipped += 1; continue; }
+        appendJournalLine(file, JSON.stringify(trace));
+        written += 1;
+      }
+      const last = rows.at(-1);
+      if (rows.length < page || !last) break;
+      after = { at: String(last.at), grp: String(last.grp), turnId: String(last.turn_id) };
     }
-    const last = rows.at(-1);
-    if (rows.length < page || !last) break;
-    after = { at: String(last.at), grp: String(last.grp), turnId: String(last.turn_id) };
+    fs.writeFileSync(path.join(plan.out, 'export.json'), `${JSON.stringify({ env: plan.env, from: plan.from, to: plan.to, rows: written, unparsed: skipped, exportedAt: new Date().toISOString() })}\n`, { mode: 0o600 });
+    return written;
+  } finally {
+    local?.close();
   }
-  fs.writeFileSync(path.join(plan.out, 'export.json'), `${JSON.stringify({ env: plan.env, from: plan.from, to: plan.to, rows: written, unparsed: skipped, exportedAt: new Date().toISOString() })}\n`, { mode: 0o600 });
-  return written;
 }
 
 // ---------- the trace ----------
@@ -657,11 +640,11 @@ export async function runReplay(traces: readonly GroupTurnLog[], variants: reado
 export function usageText(): string {
   return [
     '用法：',
-    '  pnpm exec tsx eval/trace-replay.ts export --env staging|production --from YYYY-MM-DD --to YYYY-MM-DD --out <仓库外的新目录> [--limit N] [--page N] [--print]',
+    '  pnpm exec tsx eval/trace-replay.ts export [--env staging|production] [--db <sqlite>] --from YYYY-MM-DD --to YYYY-MM-DD --out <仓库外的新目录> [--limit N] [--page N] [--print]',
     '  pnpm exec tsx eval/trace-replay.ts replay --traces <目录>/traces.jsonl --out <仓库外的新目录> [--variant name=…,model=…,thinking=…,system=…]… [--role member|manager|admin] [--corrections <文件>] [--labels <文件>] [--limit N] [--interval-ms N] [--timeout-ms N] [--resume]',
     '  pnpm exec tsx eval/trace-replay.ts report --out <目录> [--labels <文件>]',
     '',
-    'export 只执行 SELECT（wrangler d1 execute --remote --json），--print 只打印第一页的命令，不执行。',
+    'export 以只读模式打开本地 SQLite 并仅执行 SELECT，--print 只打印第一页的只读命令，不执行。',
     'replay 串行调用模型，--interval-ms 是两次实际调用之间的等待。中断后用同一个 --out 加 --resume 接着跑。',
     '变体：model=trace（原轮次的模型）或 catalog.ts 里的 provider/id；thinking=default（生产的映射）| off | low | medium | high …；system=trace（默认，trace 里存的原文；旧 trace 没有时按角色重建）| repo（总是用仓库的提示词按角色重建）| 一个文件。--corrections 只用于重建。',
     '密钥只读环境变量 DEEPSEEK_API_KEY、VERCEL_AI_GATEWAY_KEY，不经 AI Gateway。',
@@ -694,7 +677,7 @@ function int(p: Parsed, name: string, min: number, max: number): number | undefi
   return Number(raw);
 }
 
-export interface Io { stdout: (text: string) => void; stderr: (text: string) => void; env: NodeJS.ProcessEnv; run?: RunWrangler; streamFn?: StreamFn; sleep?: (ms: number) => Promise<void> }
+export interface Io { stdout: (text: string) => void; stderr: (text: string) => void; env: NodeJS.ProcessEnv; select?: TraceSelector; streamFn?: StreamFn; sleep?: (ms: number) => Promise<void> }
 
 function writeSummary(dir: string, records: readonly ReplayRecord[], labels: readonly Label[], io: Io) {
   const rows = summarize(records, labels);
@@ -711,12 +694,23 @@ export async function execute(argv: readonly string[], io: Io): Promise<number> 
   try {
     const labels = one(p, 'labels') ? parseLabels(fs.readFileSync(one(p, 'labels')!, 'utf8')) : [];
     if (p.command === 'export') {
-      const env = one(p, 'env') as ExportEnv | undefined;
+      const db = one(p, 'db');
+      const rawEnv = one(p, 'env');
+      const env = (rawEnv ?? (db ? 'staging' : undefined)) as ExportEnv | undefined;
       if (env !== 'staging' && env !== 'production') throw new Error('--env 只能是 staging 或 production');
       const out = one(p, 'out');
       if (!out && !p.flags.has('print')) throw new Error('export 需要 --out');
       const limit = int(p, 'limit', 1, 100_000);
-      const rows = await exportTraces({ env, from: one(p, 'from') ?? '', to: one(p, 'to') ?? '', page: int(p, 'page', 1, 500) ?? DEFAULT_PAGE, out: out ?? '', print: p.flags.has('print'), ...(limit !== undefined ? { limit } : {}) }, io);
+      const rows = await exportTraces({
+        env,
+        ...(db ? { db } : {}),
+        from: one(p, 'from') ?? '',
+        to: one(p, 'to') ?? '',
+        page: int(p, 'page', 1, 500) ?? DEFAULT_PAGE,
+        out: out ?? '',
+        print: p.flags.has('print'),
+        ...(limit !== undefined ? { limit } : {}),
+      }, io);
       if (!p.flags.has('print')) io.stderr(`done rows=${rows} out=${path.resolve(out!)}`);
       return 0;
     }

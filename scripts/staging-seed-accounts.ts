@@ -1,9 +1,9 @@
 /**
- * staging 测试账号（#285）：直接在 staging 账号库（D1）里创建邮箱用户，以及“已绑定且在群内”的群友，
+ * staging 测试账号（#285）：直接在 staging 账号库（本地 SQLite）里创建邮箱用户，以及“已绑定且在群内”的群友，
  * 不走绑定码流程。只在 staging 模式（config 的 "environment": "staging"）下运行，生产配置一律拒绝。
  * 重复运行结果相同：已有的账号和绑定原样保留。
  *
- *   pnpm exec tsx scripts/staging-seed-accounts.ts --email a@example.org --member b@example.org=123456789
+ *   pnpm exec tsx scripts/staging-seed-accounts.ts [--db <sqlite>] --email a@example.org --member b@example.org=123456789
  *
  * - --email <邮箱>：只建邮箱用户（#214 的“邮箱用户”）；
  * - --member <邮箱>=<QQ 号>：建用户、绑定这个 QQ，并记为在群内（“群友”）。
@@ -16,13 +16,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { accountDb, type AccountDb } from '../src/accounts/account-db.js';
 import type { SqlStatement } from '../src/db/sql.js';
-import { assertStagingDatabase, createWranglerSql, loadRepoConfig, stagingDatabaseName } from '../src/db/wrangler-db.js';
+import { assertStagingDbPath, loadRepoConfig, openLocalSqlDb, resolveSqlitePath } from '../src/db/local-db.js';
 import { normalizeEmail } from '../src/accounts/login.js';
 
 const ACCOUNTS_BATCH_LIMIT = 20;
 const isStaging = (cfg: any): boolean => cfg?.environment === 'staging';
 
-export interface SeedPlan { emails: string[]; members: { email: string; qqId: number }[] }
+export interface SeedPlan { emails: string[]; members: { email: string; qqId: number }[]; db?: string }
 export interface SeedResult { created: string[]; bound: string[]; unchanged: string[] }
 
 export function parseSeedArgs(args: string[]): SeedPlan {
@@ -38,6 +38,9 @@ export function parseSeedArgs(args: string[]): SeedPlan {
       const email = normalizeEmail(raw), qqId = Number(qq);
       if (!email || !Number.isSafeInteger(qqId) || qqId <= 0) throw new Error(`--member 要写成 邮箱=QQ号：${value}`);
       plan.members.push({ email, qqId });
+    } else if (flag === '--db') {
+      if (!value || value.startsWith('--')) throw new Error('--db 需要路径参数');
+      plan.db = path.resolve(value);
     } else throw new Error(`不认识的参数：${flag}`);
   }
   if (!plan.emails.length && !plan.members.length) throw new Error('至少给一个 --email 或 --member');
@@ -45,8 +48,8 @@ export function parseSeedArgs(args: string[]): SeedPlan {
 }
 
 /**
- * Reads first, then writes everything in one batch: all of it or nothing, on the local file and on D1 alike.
- * The batch is limited to what one request to the D1 endpoint may carry; a larger plan is refused.
+ * Reads first, then writes everything in one batch: all of it or nothing.
+ * The batch size stays bounded so a single run cannot accidentally seed too many accounts at once.
  */
 export async function seedAccounts(store: AccountDb, plan: SeedPlan, cfg: any = loadRepoConfig(), now = new Date()): Promise<SeedResult> {
   if (!isStaging(cfg)) throw new Error('只能在 staging 模式下运行（config 里 "environment": "staging"），生产配置拒绝执行');
@@ -86,12 +89,16 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
     const plan = parseSeedArgs(process.argv.slice(2));
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
     const cfg = loadRepoConfig(root);
-    const jsonc = fs.readFileSync(path.join(root, 'gateway', 'wrangler.jsonc'), 'utf8');
-    const db = stagingDatabaseName(jsonc);
-    assertStagingDatabase(db);
-    const store = accountDb(createWranglerSql(db, { root }));
-    const r = await seedAccounts(store, plan, cfg);
-    console.log(`新建账号 ${r.created.length} 个，新绑定群友 ${r.bound.length} 个，已存在未改动 ${r.unchanged.length} 个。`);
+    const dbPath = resolveSqlitePath({ db: plan.db, env: 'staging' });
+    assertStagingDbPath(dbPath);
+    const local = openLocalSqlDb(dbPath);
+    try {
+      const store = accountDb(local.sql);
+      const r = await seedAccounts(store, plan, cfg);
+      console.log(`新建账号 ${r.created.length} 个，新绑定群友 ${r.bound.length} 个，已存在未改动 ${r.unchanged.length} 个。`);
+    } finally {
+      local.close();
+    }
   })().catch((e: any) => {
     console.error(`未写入：${e?.message ?? e}`);
     process.exitCode = 1;
