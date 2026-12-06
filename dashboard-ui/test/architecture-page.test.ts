@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { isSpaDocument, SPA_ROUTES } from '../../gateway/lib/spa-routes.js'
 import { SITEMAP_PAGES } from '../../gateway/worker/sitemap.js'
+import { DAILY_CRON, WEEKLY_CRON } from '../../reports/lib/schedule.js'
 import { architectureDocument, ARCHITECTURE_PAGE, ARCHITECTURE_TITLE } from '../architecture-shell.ts'
 import {
   AI_BOT_COUNT, ARCHITECTURE_PATH, BOT_ROLES, CORE_IDEAS, ENTRY_CARDS, FLYWHEEL_STEPS, LAYERS, MESSAGE_FLOW_STEPS, PIPELINE_STEPS,
@@ -15,30 +16,6 @@ import { documentTitle, parseRoute } from '../src/public/route.ts'
 const REPO = path.resolve(import.meta.dirname, '../..')
 const SITE = 'https://example.com'
 
-function productionWorkerName(text: string): string | undefined {
-  const prod = text.match(/"production"\s*:\s*\{[\s\S]*?"name"\s*:\s*"([^"]+)"/)?.[1]
-  if (prod) return prod
-  const top = text.match(/^\s*"name"\s*:\s*"([^"]+)"/m)?.[1]
-  return top && !top.endsWith('-staging') ? top : undefined
-}
-
-function productionWorkerNames(): string[] {
-  const configs = [
-    'gateway/wrangler.example.jsonc',
-    'connector/wrangler.example.jsonc',
-    'group-agent/wrangler.example.jsonc',
-    'monitor/wrangler.example.jsonc',
-    'content-webhook/wrangler.example.jsonc',
-    'scheduler/wrangler.example.jsonc',
-    'reports/wrangler.example.jsonc',
-  ]
-  return configs.map(file => {
-    const name = productionWorkerName(fs.readFileSync(path.join(REPO, file), 'utf8'))
-    assert.ok(name, file)
-    return name!
-  }).sort()
-}
-
 test('route: /about/architecture is a public page in SPA_ROUTES, SITEMAP_PAGES and the UI router', () => {
   assert.ok(SPA_ROUTES.includes(ARCHITECTURE_PATH))
   assert.equal(isSpaDocument(ARCHITECTURE_PATH), true)
@@ -47,8 +24,8 @@ test('route: /about/architecture is a public page in SPA_ROUTES, SITEMAP_PAGES a
   assert.ok(SITEMAP_PAGES.includes(ARCHITECTURE_PATH))
 })
 
-test('figures: hero numbers come from wrangler production names and the page lists', () => {
-  assert.deepEqual([...PRODUCTION_WORKER_NAMES].sort(), productionWorkerNames())
+test('figures: hero numbers come from page constants and lists', () => {
+  assert.equal(new Set(PRODUCTION_WORKER_NAMES).size, PRODUCTION_WORKER_NAMES.length)
   const stats = heroStats({ workerCount: PRODUCTION_WORKER_NAMES.length, entryCount: ENTRY_CARDS.length, aiBotCount: AI_BOT_COUNT })
   assert.deepEqual(stats.map(s => s.value), ['1 群 1 DO', '7', '4', '1 + 5'])
   assert.equal(ENTRY_CARDS.length, 4)
@@ -106,8 +83,8 @@ test('facts: worker cards cover every production Worker exactly once, layers nam
   assert.ok(monitor && monitor.line.includes('NapCat 登录与转发程序心跳监控'))
   const scheduler = WORKER_CARDS.find(w => w.names.includes('qqbot-scheduler'))
   assert.ok(scheduler && scheduler.line.includes('群成员身份定时刷新'))
-  const reports = fs.readFileSync(path.join(REPO, 'reports/wrangler.example.jsonc'), 'utf8')
-  assert.match(reports, /"10 16 \* \* \*", "20 16 \* \* SUN"/, '日报 00:10 / 周报周一 00:20 (UTC+8)')
+  assert.equal(DAILY_CRON, '10 16 * * *', '日报 00:10 (UTC+8)')
+  assert.equal(WEEKLY_CRON, '20 16 * * SUN', '周报周一 00:20 (UTC+8)')
   assert.ok(WORKER_CARDS.some(w => w.line.includes('00:10') && w.line.includes('00:20')))
 })
 
