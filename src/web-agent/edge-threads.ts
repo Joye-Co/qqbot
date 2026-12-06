@@ -47,10 +47,16 @@ export async function webTurns(sql: SqlDb, userId: string, id: string): Promise<
 }
 
 /** The QA memory window rule (memory-window.ts, #1151) with this thread's own header and note; times read from `clock` (#1152). */
-export async function threadContext(sql: SqlDb, userId: string, id: string, clock?: TurnClock): Promise<string> {
+export async function threadContextWithAnswers(sql: SqlDb, userId: string, id: string, clock?: TurnClock): Promise<{ text: string; answers: string }> {
   const rows = (await webTurns(sql, userId, id)).reverse().map(t => ({ time: t.t, question: t.question, answer: t.answer }));
-  const { text, selected } = recentWindow(rows, rows.length, CONTEXT_BUDGET, { frame: { header: HEADER, omitted: OMITTED }, clock });
-  return selected.length ? text : '';
+  const { text, selected, pieces } = recentWindow(rows, rows.length, CONTEXT_BUDGET, { frame: { header: HEADER, omitted: OMITTED }, clock });
+  if (!selected.length) return { text: '', answers: '' };
+  const answers = pieces.flatMap(p => p.parts.filter(part => part.role === 'assistant').map(part => part.text)).join('\n');
+  return { text, answers };
+}
+
+export async function threadContext(sql: SqlDb, userId: string, id: string, clock?: TurnClock): Promise<string> {
+  return (await threadContextWithAnswers(sql, userId, id, clock)).text;
 }
 
 export async function addThreadTurn(sql: SqlDb, userId: string, target: { id: string } | { origin: string }, turn: { id: string; time: string; question: string; answer: string }): Promise<string> {

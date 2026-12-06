@@ -103,6 +103,8 @@ export interface CardSession {
   call(name: CardToolName, raw: unknown): Promise<string>;
   /** Record answer ids (public_qa ids) that this turn's retrieval returned. */
   allowAnswers(ids: Iterable<string>): void;
+  /** Scan trusted context (origin/history/page) for `/qa/` links and allow those ids or prefixes (#35). */
+  scanAnswers(text: string): void;
   /** Record topic ids that this turn's retrieval returned. */
   allowTopics(ids: Iterable<string>): void;
   /** Scan retrieved text for topic links (`/topics?...=<id>`, `/topics/<id>`) and allow those ids. */
@@ -114,16 +116,18 @@ export interface CardSession {
 }
 
 const TOPIC_LINK = /\/topics?(?:\/|[?&](?:[a-z_]*=[^&\s]*&)*(?:topic|folder|filter)=)([A-Za-z0-9_-]{1,64})/g;
+const QA_LINK = /\/qa\/([^\s)\]}>"'`《》【】），。！？、；：#?]+)/g;
 
 /**
  * One session per turn: it owns the five-call cap, the dedupe and the buffer of card events.
  * Every call counts toward the cap, valid or not (a bad call used to cost a D1 read each, 80 calls = 81 reads).
- * Ids must come from this turn's retrieval, not just look like public ids. `call` resolves to text and never throws.
+ * Ids must come from this turn's retrieval or thread context, not just look like public ids. `call` resolves to text and never throws.
  * Events are buffered until `commit()`; after an error, `discard()` leaves the front end with no orphan card.
  */
 export function createCardSession(checks: CardChecks, emit: (call: CardCall) => void, max = MAX_CARDS_PER_ANSWER): CardSession {
   const shown = new Set<string>();
   const answers = new Set<string>();
+  const answerPrefixes = new Set<string>();
   const topics = new Set<string>();
   let pending: CardCall[] = [];
   let seq = 0;
@@ -132,6 +136,17 @@ export function createCardSession(checks: CardChecks, emit: (call: CardCall) => 
     if (answers.has(id)) return id;
     if (!HEX24.test(id)) return undefined;
     for (const known of answers) if (known.toLowerCase() === id) return known;
+    return undefined;
+  };
+  const prefixAllows = async (id: string): Promise<string | undefined> => {
+    if (!HEX24.test(id) || !answerPrefixes.size || !checks.qaPrefix) return undefined;
+    const lower = id.toLowerCase();
+    for (const prefix of answerPrefixes) {
+      if (!lower.startsWith(prefix)) continue;
+      let hit: string | 'many' | undefined;
+      try { hit = await checks.qaPrefix(prefix); } catch { hit = undefined; }
+      if (typeof hit === 'string' && hit.toLowerCase() === lower) return hit;
+    }
     return undefined;
   };
   const resolveAnswer = async (name: CardToolName, given: string): Promise<{ id: string } | { error: string }> => {
@@ -143,19 +158,29 @@ export function createCardSession(checks: CardChecks, emit: (call: CardCall) => 
     const key = qaCardKey(given);
     if (!key) return { error: `错误：qaId 不是合法的公开 id，没有展示卡片。${CARD_FIX}` };
     if (key.kind === 'id') {
-      const known = allowed(key.id);
+      const known = allowed(key.id) ?? await prefixAllows(key.id);
       if (!known) return { error: `错误：这个问答编号不在本轮检索结果里，没有展示卡片。${CARD_FIX}` };
       return { id: known };
     }
     let hit: string | 'many' | undefined;
     try { hit = checks.qaPrefix ? await checks.qaPrefix(key.prefix) : undefined; } catch { hit = undefined; }
     if (hit === 'many') return { error: `错误：这个短前缀对上了多条问答，没有展示卡片。${CARD_FIX}` };
-    const known = typeof hit === 'string' ? allowed(hit) : undefined;
+    const known = typeof hit === 'string'
+      ? (allowed(hit) ?? (answerPrefixes.has(key.prefix) ? hit : await prefixAllows(hit)))
+      : undefined;
     if (!known) return { error: `错误：这个问答编号不在本轮检索结果里，没有展示卡片。${CARD_FIX}` };
     return { id: known };
   };
   return {
     allowAnswers(ids) { for (const id of ids) if (typeof id === 'string') answers.add(id); },
+    scanAnswers(text) {
+      for (const m of text.matchAll(QA_LINK)) {
+        const key = qaCardKey(m[0]);
+        if (key?.kind === 'id') answers.add(key.id);
+        else if (key?.kind === 'prefix') answerPrefixes.add(key.prefix);
+        else if (m[1] && PUBLIC_CARD_ID.test(m[1])) answers.add(m[1]);
+      }
+    },
     allowTopics(ids) { for (const id of ids) if (typeof id === 'string') topics.add(id); },
     scanTopics(text) { for (const m of text.matchAll(TOPIC_LINK)) topics.add(m[1]); },
     commit() { const out = pending; pending = []; for (const c of out) emit(c); },
