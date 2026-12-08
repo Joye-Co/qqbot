@@ -32,7 +32,6 @@ export function firstProgressMsOf(model: { provider: string; id: string }): numb
   return GROUP_API_MODELS.find(entry => entry.provider === model.provider && entry.id === model.id)?.firstProgressMs;
 }
 
-/** Command Code was removed for good (#988); official DeepSeek is the only DeepSeek channel. */
 export const GROUP_API_MODELS: readonly CatalogModel[] = [
   {
     provider: DEEPSEEK_OFFICIAL_PROVIDER,
@@ -79,7 +78,6 @@ export function isCodexSubscription(model: { provider: string; id: string }): bo
     || model.id === "gpt-5.6-luna";
 }
 
-/** Same effort map for API group models. */
 export function groupThinkingLevel(model: { id: string; provider?: string }): "low" | "medium" | "high" | undefined {
   if (model.provider === "anthropic-official") return "low";
   if (model.provider === GOOGLE_AI_STUDIO_PROVIDER) return "low";

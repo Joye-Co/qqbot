@@ -60,13 +60,7 @@ export function validModelSetting(value: unknown): ModelSetting | undefined {
   return { primary: p.alias, backup: chain.map(c => c.alias) };
 }
 
-/**
- * A stored setting (the D1 row, the bot's pulled copy) as it is read now (#988): retired aliases become their
- * replacement (`ds` → `ds41`), then a backup that repeats an earlier tier or the primary is dropped, and the result
- * must still pass validModelSetting. So `{ hydrogen, [ds, ds41] }` reads as `{ hydrogen, [ds41] }` and
- * `{ ds, [ds41] }` as `{ ds41, [] }`. Only for reading what is already stored: a save goes through validModelSetting
- * alone.
- */
+/** Normalizes stored settings on read (maps retired aliases and deduplicates backups); saves use validModelSetting directly. */
 export function storedModelSetting(value: unknown): ModelSetting | undefined {
   if (!value || typeof value !== "object") return undefined;
   const { primary, backup } = value as { primary?: unknown; backup?: unknown };

@@ -520,7 +520,6 @@ export type RawReasoning = "low" | "medium" | "high" | "xhigh";
 
 function rawReasoningFor(model: { provider: string; id: string }, requested: RawReasoning | undefined): RawReasoning | undefined {
   if (!requested) return undefined;
-  // Gemini 4 Hydrogen takes every level up to xhigh (google-ai-studio.ts geminiThinkingLevel).
   if (model.provider === "google-ai-studio") return requested;
   return undefined;
 }
