@@ -660,3 +660,12 @@ test("#1463 failure field: a generated answer that was not confirmed sent keeps 
   const [row] = await thrown.rows();
   assert.deepEqual([row.status, row.delivery, row.failure], ["ok", "uncertain", "delivery_error"]);
 });
+
+test("groupLabel is deterministic per (groupId, salt) and never exposes raw groupId", async () => {
+  const { groupLabel } = await import("../src/group-agent/group-label.js");
+  const a = await groupLabel("123456", "s1");
+  assert.match(a, /^g-[0-9a-f]{12}$/);
+  assert.equal(a, await groupLabel("123456", "s1"));
+  assert.notEqual(a, await groupLabel("123456", "s2"));
+  assert.notEqual(a, await groupLabel("123457", "s1"));
+});

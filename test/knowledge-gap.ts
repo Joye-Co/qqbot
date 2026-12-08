@@ -11,7 +11,7 @@ import { nodeSql, type SqlDb } from "../src/db/sql.js";
 import { fakeD1 } from "./fake-d1.js";
 import { buildBoard, matchTopic, normalize, redactPhrase, similarity, TOP, type GapSignal } from "../src/knowledge-gap/board.js";
 import { collectGroupSignals, handleKnowledgeGap, readBoard, runKnowledgeGap, weekBounds, type KnowledgeGapEnv } from "../src/group-agent/knowledge-gap-job.js";
-import { groupLabel } from "../src/group-agent/gateway.js";
+import { groupLabel } from "../src/group-agent/group-label.js";
 import worker, { type Env } from "../src/group-agent/worker.js";
 
 const GROUP = 987654321;

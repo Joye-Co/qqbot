@@ -9,7 +9,7 @@
  */
 import { d1Sql, type D1Like, type SqlDb } from "../db/sql.js";
 import type { PlanSkip } from "./catalog.js";
-import { groupLabel } from "./gateway.js";
+import { groupLabel } from "./group-label.js";
 import type { ToolFailure } from "./loop.js";
 import type { ImageTrace } from "./turn-images.js";
 import type { TracedAttempt } from "../observability/llm-trace.js";
@@ -225,7 +225,7 @@ const errorText = (error: unknown) => String((error as Error)?.message ?? error)
 export class GroupTurnLogger {
   constructor(private readonly deps: { sql?: SqlDb; salt?: string; log?: Log }) {}
 
-  /** The AI Gateway group label (gateway.ts). Without a salt the group is not named at all. */
+  /** The pseudonymous group label (group-label.ts). Without a salt the group is not named at all. */
   label(groupId: string): Promise<string> {
     return this.deps.salt ? groupLabel(groupId, this.deps.salt) : Promise.resolve("unsalted");
   }
@@ -318,7 +318,6 @@ export async function purgeTurnLogs(sql: SqlDb, now = Date.now(), options: { bat
 
 export interface TurnLogEnv {
   DB?: D1Like;
-  /** `on` writes the log and runs its retention. wrangler.jsonc sets it for staging only; production sets it in the dashboard (#961). */
   GROUP_TURN_LOG?: string;
   CF_AIG_GROUP_SALT?: string;
   DASHBOARD_PSEUDONYM_SECRET?: string;
@@ -328,6 +327,7 @@ const turnLogOn = (env: Pick<TurnLogEnv, "GROUP_TURN_LOG">) => env.GROUP_TURN_LO
 
 export function turnLoggerFor(env: TurnLogEnv, log?: Log): GroupTurnLogger | undefined {
   if (!turnLogOn(env) || !env.DB) return undefined;
+  // Preserve existing groupLabel hashes that were salted with CF_AIG_GROUP_SALT.
   const salt = env.CF_AIG_GROUP_SALT || env.DASHBOARD_PSEUDONYM_SECRET || undefined;
   return new GroupTurnLogger({ sql: d1Sql(env.DB), salt, log });
 }

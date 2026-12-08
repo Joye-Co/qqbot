@@ -283,8 +283,7 @@ test("traceConfig: off, missing endpoint or token, the environment's fallbacks, 
   assert.equal(traceConfig({ ...base, OTLP_ENDPOINT: "collector.test" }, "svc"), undefined);
   assert.equal(traceConfig(base, "svc")!.environment, "staging");
   assert.equal(traceConfig(base, "svc", "production")!.environment, "production");
-  assert.equal(traceConfig({ ...base, CF_AIG_ENV: "production" }, "svc")!.environment, "production");
-  assert.equal(traceConfig({ ...base, ENVIRONMENT: "staging", CF_AIG_ENV: "production" }, "svc", "production")!.environment, "staging");
+  assert.equal(traceConfig({ ...base, ENVIRONMENT: "staging" }, "svc", "production")!.environment, "staging");
   assert.equal(traceConfig({ ...base, TRACE_ENVIRONMENT: "dev", ENVIRONMENT: "staging" }, "svc")!.environment, "dev");
   assert.equal(traceConfig(base, "svc")!.scores, undefined, "scores need all three Langfuse values");
   assert.equal(releaseOf({ GIT_COMMIT: "not-a-sha", CF_VERSION_METADATA: { id: "v-1", tag: "" } }), "v-1");

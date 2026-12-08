@@ -160,8 +160,8 @@ test("one failed read is retried once; the build reads as the sitemap, not as th
   const stub = origin(items, { fail: (u) => u.searchParams.get("page") === "2" && !failed && (failed = true) });
   const forwarded = [];
   const inner = stub.fetch;
-  stub.fetch = async (request) => { forwarded.push(request?.headers?.get?.("cf-connecting-ip")); return inner(request); };
-  const res = await fetchSitemap(req("/sitemap.xml", { headers: { "cf-connecting-ip": "203.0.113.9" } }), stub);
+  stub.fetch = async (request) => { forwarded.push(request?.headers?.get?.("x-real-ip")); return inner(request); };
+  const res = await fetchSitemap(req("/sitemap.xml", { headers: { "x-real-ip": "203.0.113.9" } }), stub);
   assert.equal(res.status, 200);
   assert.equal(locs(await res.text()).filter((loc) => loc.includes("/qa/")).length, 120);
   assert.equal(stub.calls.filter((call) => call.includes("page=2")).length, 2, "page 2 retried once");

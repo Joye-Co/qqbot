@@ -18,7 +18,7 @@ import { partialMissPhrase } from "../knowledge-gap/partial-miss.js";
 import { coverThreshold, findCoverage } from "../knowledge-gap/coverage.js";
 import { readRecurrence, recurrenceTopics, sameByText, sameByVector } from "../knowledge-gap/recurrence.js";
 import { CLUSTER_THRESHOLD, workersAiEmbedder, type AiLike, type Embedder } from "../knowledge-gap/vector.js";
-import { groupLabel } from "./gateway.js";
+import { groupLabel } from "./group-label.js";
 import { cloudReportGroup, type ReportStepEnv } from "./report-steps.js";
 
 export const KNOWLEDGE_GAP_RUN_PATH = "/knowledge-gaps/run";
@@ -212,6 +212,7 @@ export async function runKnowledgeGap(env: KnowledgeGapEnv, window: { from: stri
   const sql = d1Sql(env.DB);
   const stored = await collectStoredSignals(sql, bounds.week, gapIgnoreFromEnv(env));
   const group = cloudReportGroup(env);
+  // Preserve existing groupLabel hashes that were salted with CF_AIG_GROUP_SALT.
   const salt = env.CF_AIG_GROUP_SALT || env.DASHBOARD_PSEUDONYM_SECRET || undefined;
   const fromGroup = group !== undefined && salt
     ? await collectGroupSignals(sql, { group, label: await groupLabel(String(group), salt), start: bounds.start, end: bounds.end })

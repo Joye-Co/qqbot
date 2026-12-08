@@ -6,7 +6,7 @@ export const json = (status, body, extra = {}) => new Response(JSON.stringify(bo
 });
 
 export function clientIp(request) {
-  return request.headers.get("cf-connecting-ip") || "unknown";
+  return request.headers.get("x-real-ip") || "unknown";
 }
 
 export function csrfOk(request) {

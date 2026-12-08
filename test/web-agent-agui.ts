@@ -108,7 +108,7 @@ function open() {
 const env = (store: { db: DatabaseSync }) => ({ DB: fakeD1(store.db), ALLOWED_HOSTS: HOST, ACCOUNT_SECRET: 's'.repeat(43), WEB_AGENT_AT_EDGE: '1', WEB_AGENT_GUEST_IP_DAILY: '1' });
 const input = (message: string, extra: object = {}) => ({ threadId: 'th', runId: 'run', messages: [{ id: 'm', role: 'user', content: message }], tools: [], context: [], state: {}, forwardedProps: {}, ...extra });
 const call = (store: { db: DatabaseSync }, body: unknown, headers: Record<string, string> = {}, ask: any = async () => ({ text: '第一次免费回答，邮箱 who@mail.com 手机 13800138000' })) =>
-  handleAgui(new Request(`https://${HOST}/api/agent/ag-ui`, { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.8', ...headers }, body: JSON.stringify(body) }),
+  handleAgui(new Request(`https://${HOST}/api/agent/ag-ui`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.8', ...headers }, body: JSON.stringify(body) }),
     req => handleWebAgent(req, env(store), { now: () => NOW, ask }));
 const frames = async (res: Response) => (await res.text()).split('\n\n').filter(Boolean).map(f => JSON.parse(f.replace(/^data: /, '')));
 
@@ -149,7 +149,7 @@ test('quota exhausted is a quota_exceeded run error', async () => {
   store.db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run((await import('node:crypto')).createHash('sha256').update(token).digest('hex'), 'user-q', '2026-10-15T02:00:00.000Z', '2026-12-15T00:00:00.000Z', '2026-10-15T02:00:00.000Z');
   const e = { ...env(store), WEB_AGENT_DAILY_LIMIT: '1' };
   const ask = async () => ({ text: '回答' });
-  const run = () => handleAgui(new Request(`https://${HOST}/api/agent/ag-ui`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: `qb_user=${token}`, 'cf-connecting-ip': '198.51.100.30' }, body: JSON.stringify(input('登录用户问')) }), req => handleWebAgent(req, e, { now: () => NOW, ask }));
+  const run = () => handleAgui(new Request(`https://${HOST}/api/agent/ag-ui`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: `qb_user=${token}`, 'x-real-ip': '198.51.100.30' }, body: JSON.stringify(input('登录用户问')) }), req => handleWebAgent(req, e, { now: () => NOW, ask }));
   const first = await frames(await run());
   assert.equal(first.at(-1).type, 'RUN_FINISHED');
   assert.ok(first.at(-1).result.jiajiaThreadId);
@@ -163,7 +163,7 @@ test('quota exhausted is a quota_exceeded run error', async () => {
 
 test('the Worker routes /api/agent/ag-ui only when WEB_AGENT_AT_EDGE is 1', async () => {
   const store = open();
-  const req = () => new Request(`https://${HOST}/api/agent/ag-ui`, { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.40' }, body: JSON.stringify(input('Worker 里问')) });
+  const req = () => new Request(`https://${HOST}/api/agent/ag-ui`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.40' }, body: JSON.stringify(input('Worker 里问')) });
   const seen: string[] = [];
   const origin = { fetch: async (r: Request) => { seen.push(new URL(r.url).pathname); return new Response('origin', { status: 404 }); } };
   const on = await worker.fetch(req(), { ...env(store), ORIGIN: origin, ORIGIN_URL: 'https://origin.example' } as any, { waitUntil() {} } as any);

@@ -1,16 +1,7 @@
-/**
- * #334 step 2: the group Worker's Cron Trigger runs the cloud review job (src/dashboard/cloud-projection.ts).
- * Off unless CLOUD_REVIEW is "on" (model review too) or "build" (projection only, no model calls).
- * The model goes through the same path as the group's /raw calls (runGroupRaw: catalog, backup chain, AI Gateway
- * when MODEL_VIA_AI_GATEWAY is on).
- * #334 第 5 项: when CLOUD_CONTENT also names "qa", the same run syncs the web agent's search corpus (public_qa) for the
- * cloud groups' public Q&A.
- */
 import { traceExporterFor } from "../observability/exporter.js";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { d1Sql } from "../db/sql.js";
 import { DEFAULT_WINDOW_DAYS, runCloudReview, type CloudReviewModel, type CloudReviewResult, type RawBucket } from "../dashboard/cloud-projection.js";
-import { resolveGateway } from "./gateway.js";
 import { groupList } from "./ingest.js";
 import { runGroupRaw } from "./loop.js";
 import { defaultStream, envSecrets, type GroupAgentEnv } from "./object.js";
@@ -45,19 +36,9 @@ export function validZone(zone: string | undefined): string {
   try { new Intl.DateTimeFormat("en-US", { timeZone: zone }); return zone; } catch { return DEFAULT_ZONE; }
 }
 
-/**
- * The model call for review batches: one runGroupRaw per batch, no tools, no group label on gateway metadata.
- * The models are the environment's default model and its backup chain from the admin page (#960), read once per job
- * run from D1. With `classifier`, only the setting's DeepSeek V4.1 Flash part is tried and an answer from any other
- * model is refused: the topic classifier stays on that model.
- */
-/**
- * `kind` names the job on each call's trace; the traces go out through traceExporterFor(env),
- * which the Worker's handlers flush (worker.ts).
- */
+/** With `classifier`, only the configured DeepSeek V4.1 Flash tier is accepted; answers from other models are refused. */
 export function reviewModel(env: ReviewJobEnv, log?: (event: string, data: Record<string, unknown>) => void, options: { classifier?: boolean; kind?: string } = {}, stream: StreamFn = defaultStream): CloudReviewModel {
   const traces = traceExporterFor(env, "qqbot-group-agent", log);
-  const gateway = resolveGateway(env);
   const model = { provider: "", id: "" };
   let chosen: Promise<{ primary: { provider: string; id: string }; backup: { provider: string; id: string }[] }> | undefined;
   const models = () => chosen ??= effectiveModelSetting(env.DB ? d1Sql(env.DB) : undefined, log).then(s => options.classifier ? classifierModels(s) : settingModels(s));
@@ -76,8 +57,6 @@ export function reviewModel(env: ReviewJobEnv, log?: (event: string, data: Recor
       const { primary, backup } = await models();
       const run = runGroupRaw({ system, user: prompt, selected: primary, backup, trace: { kind: options.kind ?? "review" } }, {
         ...(traces ? { traces } : {}),
-        gateway: gateway.config,
-        gatewayFallback: gateway.fallbackReason,
         secrets: envSecrets(env),
         streamFn: (m, context, options) => stream(m, context, { ...options, signal: options?.signal ? AbortSignal.any([options.signal, signal]) : signal }),
         signal,

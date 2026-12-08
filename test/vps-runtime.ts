@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import http from 'node:http';
@@ -166,7 +167,7 @@ test('http-adapter: loopback proxy headers, incremental SSE, client abort, InFli
       const url = new URL(req.url);
       if (url.pathname === '/echo') {
         observedUrl = req.url;
-        observedIp = req.headers.get('cf-connecting-ip');
+        observedIp = req.headers.get('x-real-ip');
         ctx.waitUntil(bgDone);
         return Response.json({ ok: true });
       }
@@ -346,7 +347,7 @@ test('SqliteWorkflowRunner and ContentQueueBridge persist in kv_state with 0 ext
   }
 });
 
-test('configuredAsk direct DeepSeek uses deepseek-flash and api.deepseek.com when AI_GATEWAY_BASE is unset', async () => {
+test('configuredAsk direct DeepSeek uses deepseek-flash and api.deepseek.com', async () => {
   const seenUrls: string[] = [];
   const sseBody = [
     `data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', created: 1, model: 'deepseek-flash', choices: [{ index: 0, delta: { role: 'assistant', content: '直接命中 ' }, finish_reason: null }] })}\n\n`,
@@ -431,6 +432,42 @@ test('createAppServer + createConnectorServer end-to-end smoke test on ephemeral
 
     const stats = await fetch(`http://127.0.0.1:${app.port}/api/public/stats`);
     assert.equal(stats.status, 200);
+
+    // Freshly migrated empty SQLite DB: admin topics GET returns 200 { items: [] } and POST creates the first root folder (#53)
+    const adminToken = 'cd'.repeat(32);
+    app.db.prepare('INSERT INTO admin_sessions(token_hash, expires_at) VALUES (?, ?)').run(
+      crypto.createHash('sha256').update(adminToken).digest('hex'),
+      '2099-01-01T00:00:00.000Z',
+    );
+    const adminHeaders = {
+      Cookie: `qb_dash=${adminToken}`,
+      Origin: `http://127.0.0.1:${app.port}`,
+    };
+    const emptyTopics = await fetch(`http://127.0.0.1:${app.port}/api/topics`, { headers: adminHeaders });
+    assert.equal(emptyTopics.status, 200);
+    assert.deepEqual(await emptyTopics.json(), { items: [] });
+
+    const createTopic = await fetch(`http://127.0.0.1:${app.port}/api/topics`, {
+      method: 'POST',
+      headers: { ...adminHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'create', id: 'first-topic', name: '首个话题', intro: '自托管初始化' }),
+    });
+    assert.equal(createTopic.status, 200);
+    assert.deepEqual(await createTopic.json(), { ok: true });
+
+    const listedTopics = await fetch(`http://127.0.0.1:${app.port}/api/topics`, { headers: adminHeaders });
+    assert.equal(listedTopics.status, 200);
+    const listedBody = await listedTopics.json() as { items: { id: string; name: string; intro: string }[] };
+    assert.deepEqual(listedBody.items.map(t => ({ id: t.id, name: t.name, intro: t.intro })), [
+      { id: 'first-topic', name: '首个话题', intro: '自托管初始化' },
+    ]);
+
+    const publicTopics = await fetch(`http://127.0.0.1:${app.port}/api/public/topics`);
+    assert.equal(publicTopics.status, 200);
+    const publicBody = await publicTopics.json() as { items: { id: string; name: string }[] };
+    assert.deepEqual(publicBody.items.map(t => ({ id: t.id, name: t.name })), [
+      { id: 'first-topic', name: '首个话题' },
+    ]);
 
     // /internal/group/:id/files routes to GroupAgent (not 401/403/404)
     const groupFilesRes = await internalHttpFetch(`http://127.0.0.1:${app.port}/internal/group/10001/files`, {

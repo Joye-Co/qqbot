@@ -27,7 +27,6 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { geminiStream } from "../google-ai-studio-stream.js";
 import type { Model } from "@earendil-works/pi-ai";
-import { resolveGateway, type GatewayEnv } from "./gateway.js";
 import { modelAvailability } from "./model-availability.js";
 import { D1GroupSessionStore, MemoryGroupSessionStore, type Delivery, type FinishPatch, type GroupSessionStore } from "./session-store.js";
 import { deliveryFailure, routerDelivery, type DeliverFn, type DeliveryResult, type RouterNamespace } from "./deliver.js";
@@ -72,7 +71,7 @@ import { GroupWatch } from "./watch.js";
 import { explicitForward, fallbackFootnote } from "../reply-presentation.js";
 import { publicName } from "../model-awareness-text.js";
 import { HOST_FALLBACKS, queueNotice, uncertainOperationNotice, userNotice } from "../user-notice.js";
-import { groupLabel } from "./gateway.js";
+import { groupLabel } from "./group-label.js";
 import { isNoAnswer } from "../knowledge-gap/no-answer.js";
 import { GroupTurnLogger, systemTrace, turnLoggerFor, turnStatus, type TurnLogEnv, type TurnTrace } from "./turn-log.js";
 import { TraceExporter, traceConfig, type TraceEnv, type TraceTarget } from "../observability/exporter.js";
@@ -87,7 +86,7 @@ export interface GroupAgentCtx {
   waitUntil?(promise: Promise<unknown>): void;
 }
 
-export interface GroupAgentEnv extends GatewayEnv, AlertEnv, ContentAnnounceEnv, Omit<GroupToolEnv, "DB" | "ROUTER" | "SESSION_BUCKET">, Omit<TurnLogEnv, "DB" | "SESSION_BUCKET">, TraceEnv {
+export interface GroupAgentEnv extends AlertEnv, ContentAnnounceEnv, Omit<GroupToolEnv, "DB" | "ROUTER" | "SESSION_BUCKET">, Omit<TurnLogEnv, "DB" | "SESSION_BUCKET">, TraceEnv {
   /** D1 qqbot-database-staging. Without it the store is in memory and lost on eviction. */
   DB?: D1Like;
   /** The routing object in qqbot-connector-staging. Without it nothing is sent. */
@@ -99,7 +98,6 @@ export interface GroupAgentEnv extends GatewayEnv, AlertEnv, ContentAnnounceEnv,
   /** Comma-separated groups whose messages the dashboard keeps (the bot's publicGroupIds). Set in the dashboard. */
   DASHBOARD_GROUPS?: string;
   DEEPSEEK_API_KEY?: string;
-  /** Google AI Studio key: sent on each request, also through the AI Gateway (catalog keyOnRequest). */
   GEMINI_API_KEY?: string;
   /** The bot's dashboard.publicSiteUrl: links in report and interview replies (#874). */
   REPORT_SITE_URL?: string;
@@ -258,6 +256,7 @@ export class GroupAgent {
     this.traces = options.traces ?? (tracing ? new TraceExporter(tracing, { log, waitUntil: promise => ctx.waitUntil?.(promise) }) : undefined);
     this.archive = options.archive ?? (this.traces instanceof TraceExporter ? this.traces : undefined);
     this.archiveMedia = env.MEDIA_BUCKET;
+    // Preserve existing groupLabel hashes that were salted with CF_AIG_GROUP_SALT.
     this.labelSalt = env.CF_AIG_GROUP_SALT || env.DASHBOARD_PSEUDONYM_SECRET || undefined;
     this.store = options.store ?? (env.DB ? new D1GroupSessionStore(d1Sql(env.DB)) : new MemoryGroupSessionStore());
     const recentSql = options.recentImages ?? (env.DB ? d1Sql(env.DB) : undefined);
@@ -299,7 +298,6 @@ export class GroupAgent {
       fetch: options.alertFetch, now: () => this.clock.now(), log,
       schedule: work => { this.ctx.waitUntil?.(work); },
     });
-    const gateway = resolveGateway(env);
     // #874: an interview review is two plain model calls on this group's chain, like the bot's rawPrompt.
     const review: Generate = async (system, prompt, timeout, signal) => {
       const deadline = Date.now() + timeout;
@@ -342,8 +340,6 @@ export class GroupAgent {
       // #1036: the turn's images are read before the model is called, from the relay's R2 copy or else through the router.
       ...(toolDeps.media ? { imageReaderFor: (input: GroupTurnInput) => imageReader({ groupId: input.groupId, media: toolDeps.media!, ...(toolDeps.router ? { router: toolDeps.router } : {}), ...(messageImages ? { index: messageImages } : {}), ...(options.now ? { now: options.now } : {}) }) } : {}),
       referencesFor: async (input: GroupTurnInput, room: number) => turnReferences(input, { act, restricted: protectedGroup(await stateFor(input), input.groupId), room, now: options.now }),
-      gateway: gateway.config,
-      gatewayFallback: gateway.fallbackReason,
       log,
       ...(this.traces ? { traces: this.traces } : {}),
       store: this.store,
@@ -517,7 +513,7 @@ export class GroupAgent {
     this.recordTurn(input, patch, { attempts: [] }, { notice: failure }, started);
   }
 
-  /** The group label for log lines: the AI Gateway label, or none without a salt. Never the group number. */
+  /** The pseudonymous group label for log lines, or none without a salt. Never the group number. */
   private async label(groupId: string): Promise<string | undefined> {
     if (this.turnLog) return this.turnLog.label(groupId);
     return this.labelSalt ? groupLabel(groupId, this.labelSalt) : undefined;

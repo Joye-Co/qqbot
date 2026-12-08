@@ -64,7 +64,7 @@ test("the canonical path: uuid then the Q&A slug rules; other ids have no slug",
 });
 
 test("the canonical address carries title, description, canonical, Open Graph and the answer, escaped", async () => {
-  const { res, html, calls } = await visit(PATH, { init: { headers: { "cf-connecting-ip": "203.0.113.9" } } });
+  const { res, html, calls } = await visit(PATH, { init: { headers: { "x-real-ip": "203.0.113.9" } } });
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("cache-control"), "public, max-age=0, must-revalidate", "a rendered page keeps the shared HTML cache header");
   assert.equal(res.headers.get("cdn-cache-control"), null);

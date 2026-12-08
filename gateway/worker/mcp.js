@@ -172,7 +172,7 @@ async function defaultAdmitCall(request, env, account) {
 async function defaultAsk({ request, env, url, account, question, chat }) {
   const internal = forceViewer(new Request(new URL("/api/agent/chat", url.origin), {
     method: "POST",
-    headers: { "content-type": "application/json", accept: "text/event-stream", "cf-connecting-ip": request.headers.get("cf-connecting-ip") || "unknown" },
+    headers: { "content-type": "application/json", accept: "text/event-stream", "x-real-ip": request.headers.get("x-real-ip") || "unknown" },
     body: JSON.stringify({ message: question }),
     signal: request.signal,
   }), account.viewer);

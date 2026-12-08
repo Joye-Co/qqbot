@@ -148,10 +148,9 @@ export async function handleCopilotRuntime(request, env, deps = {}) {
   }
   if (guest && url.pathname.endsWith("/connect")) return json(401, { error: "请先登录", code: "login" });
 
-  // The endpoint is answered by this Worker, so it is called in this process. A fetch to our own origin is a subrequest
-  // to ourselves: Cloudflare refuses it (error 1042) or loops it through the same route.
+  // Dispatch in-process to avoid self-fetch loops through the same route.
   const rt = await (deps.load ?? loadRuntime)();
-  const forwarded = Object.fromEntries(["cookie", "cf-connecting-ip", "origin", "sec-fetch-site"].map((k) => [k, request.headers.get(k)]).filter(([, v]) => v));
+  const forwarded = Object.fromEntries(["cookie", "x-real-ip", "origin", "sec-fetch-site"].map((k) => [k, request.headers.get(k)]).filter(([, v]) => v));
   const upstream = new URL(AGUI_ASK_PATH, url.origin).href;
   // The gate above already counted this POST against AUTH_LIMIT; the endpoint runs the chat route's own checks again,
   // so it gets the bindings without the limiter, or every run would cost two requests of the per-IP limit.

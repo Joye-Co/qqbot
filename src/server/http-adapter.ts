@@ -45,7 +45,7 @@ export class InFlightTracker {
 export interface WebRequestOptions {
   defaultProto?: 'http' | 'https';
   /**
-   * Set true behind Caddy so X-Forwarded-Proto and X-Real-IP are trusted and normalized to `cf-connecting-ip`.
+   * Set true behind Caddy so X-Forwarded-Proto and X-Real-IP are trusted.
    * Keep false for internal loopback-only servers (e.g. qqbot-connector /act where proxy headers are forbidden).
    */
   trustLoopbackProxy?: boolean;
@@ -68,7 +68,7 @@ export function toWebRequest(req: http.IncomingMessage, options: WebRequestOptio
   if (trustProxy) {
     const realIp = headers.get('x-real-ip')?.trim();
     if (realIp) {
-      headers.set('cf-connecting-ip', realIp);
+      headers.set('x-real-ip', realIp);
     }
   }
   const forwardedProto = trustProxy ? headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase() : undefined;

@@ -1,8 +1,6 @@
-// Admin topic folders from D1 (#735). The same requests and replies as the origin's src/topics/admin.ts,
-// on the 0026 tables. Every write is one batch that also rebuilds the public view (topic_folders and
-// topic_assignments from 0013), so the visitor pages read the same catalog. Entry steps follow a
-// reorder or merge in that batch. Model classification does not run here: the group Worker's rows for cloud
-// content (0017) are read as labels, see LABELS.
+// Admin topic folders (#735). Operates directly on topic_nodes and topic_labels (0026/0091),
+// which the visitor pages also read directly. Every write is one batch that bumps projection_revisions
+// ('topics', and 'entries' when entry steps follow a reorder or merge).
 import { TOPIC_BAD, TOPIC_ID, isFolderId, TOPIC_MISSING, assignmentContentId, normalizeTags, topicFailure, topicText } from "../../src/topics/rules.js";
 import { reindexStatements } from "../../src/entries/write-sql.js";
 import { cleanPublicText, publicRisk } from "../../src/dashboard/public-sanitizer.js";
@@ -11,19 +9,15 @@ import { adminGate } from "./admin-auth.js";
 import { bumpProjectionRevisionStmt, cached, projectionRevision } from "./projection-cache.js";
 
 const MAX_ITEMS = 50;
-const EMPTY = { error: "话题目录还没拷进 D1", code: "TOPICS_D1_EMPTY" };
 const reply = (r) => json(r.status, r.body);
 const clip = (text, max) => [...text].slice(0, max).join("");
 
 class Refused extends Error {}
-class Empty extends Error {}
 const refuse = (message) => { throw new Refused(message); };
 
-/** The catalog rows. Throws Empty before the copy has run: writing would rebuild the public view from nothing. */
+/** Catalog rows: empty array is valid on a freshly migrated DB; missing table throws and maps to 503. */
 async function nodes(sql) {
-  const rows = await sql.prepare("SELECT id, name, intro, parent_id, position FROM topic_nodes ORDER BY position, id").all();
-  if (!rows.length) throw new Empty();
-  return rows;
+  return await sql.prepare("SELECT id, name, intro, parent_id, position FROM topic_nodes ORDER BY position, id").all();
 }
 
 // Every catalog write bumps 'topics' (and 'entries' when entry steps move), so reads may keep the catalog per revision.
@@ -396,7 +390,6 @@ export async function handleAdminTopics(request, env) {
     }
     return reply(TOPIC_BAD);
   } catch (error) {
-    if (error instanceof Empty) return json(503, EMPTY);
     const known = error instanceof Refused || error instanceof Error ? topicFailure(error) : null;
     if (known) return reply(known);
     console.error({ event: "admin_topics_failed", reason: String(error?.name || "Error") });

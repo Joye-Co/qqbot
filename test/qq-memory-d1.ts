@@ -76,7 +76,7 @@ test('a bound member chats in the QQ thread using D1 directly and fetch is never
     const origin = (async () => { throw new Error('fetch must not be called'); }) as unknown as typeof fetch;
     let context = '';
     const ask = async (input: { context: string }) => { context = input.context; return { text: '边缘的回答' }; };
-    const headers = { 'content-type': 'application/json', cookie: `${USER_COOKIE}=${token}`, 'cf-connecting-ip': '198.51.100.20' };
+    const headers = { 'content-type': 'application/json', cookie: `${USER_COOKIE}=${token}`, 'x-real-ip': '198.51.100.20' };
     const res = await handleWebAgent(new Request(`https://${HOST}/api/agent/chat`, { method: 'POST', headers, body: JSON.stringify({ message: '接着 QQ 里的话题', threadId: 'qq' }) }),
       env, { now: () => NOW, ask: ask as any, fetch: origin });
     assert.equal(res.status, 200, await res.clone().text());

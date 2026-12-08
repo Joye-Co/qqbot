@@ -108,13 +108,13 @@ async function setup() {
   const env = { DB: fakeD1(raw), ALLOWED_HOSTS: HOST, GATEWAY_KEY, UPSTREAM_ORIGIN: 'https://origin.example', EDGE_ROUTES: 'public-entries,public-projection,contributors', ACCOUNTS_AT_EDGE: '1', ACCOUNT_SECRET: SECRET };
   const edge = async (p: string, cookie?: string) => {
     clearPublicReads();
-    const r = await worker.fetch(new Request(`https://${HOST}${p}`, { headers: { 'cf-connecting-ip': '203.0.113.10', ...(cookie ? { cookie } : {}) } }), env);
+    const r = await worker.fetch(new Request(`https://${HOST}${p}`, { headers: { 'x-real-ip': '203.0.113.10', ...(cookie ? { cookie } : {}) } }), env);
     const text = await r.text();
     return { status: r.status, body: JSON.parse(text), text };
   };
   const post = async (p: string, cookie: string, body: unknown) => {
     const r = await worker.fetch(new Request(`https://${HOST}${p}`, {
-      method: 'POST', headers: { 'cf-connecting-ip': '203.0.113.10', origin: `https://${HOST}`, 'content-type': 'application/json', cookie }, body: JSON.stringify(body),
+      method: 'POST', headers: { 'x-real-ip': '203.0.113.10', origin: `https://${HOST}`, 'content-type': 'application/json', cookie }, body: JSON.stringify(body),
     }), env);
     return { status: r.status, body: await r.json() as any };
   };

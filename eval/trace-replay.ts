@@ -14,7 +14,6 @@ import { streamSimple } from '@earendil-works/pi-ai/api/openai-completions';
 import { geminiStream } from '../src/google-ai-studio-stream.js';
 import { correctionsText, type Correction } from '../src/corrections-text.js';
 import { GROUP_API_MODELS, type CatalogModel, type GroupSecretName } from '../src/group-agent/catalog.js';
-import { resolveGateway, type GatewayConfig } from '../src/group-agent/gateway.js';
 import { createAdminTools } from '../src/group-agent/admin-tools.js';
 import { createGroupTools, type GroupToolDeps } from '../src/group-agent/host-tools.js';
 import { runAttempt, type GroupSecrets, type HostTool, type LoopDeps, type ToolContent } from '../src/group-agent/loop.js';
@@ -364,7 +363,6 @@ export function withThinking(stream: StreamFn, thinking: Thinking): StreamFn {
   };
 }
 
-/** The production stream (object.ts defaultStream), called directly: no AI Gateway. */
 export const directStream: StreamFn = (model, context, options) => {
   if (model.api === 'google-generative-ai') return geminiStream(model as Model<'google-generative-ai'>, context, options);
   if (model.api !== 'openai-completions') throw new Error('unsupported api');
@@ -426,7 +424,6 @@ export function recordedRecord(log: GroupTurnLog): ReplayRecord {
 export interface ReplayDeps {
   streamFn: StreamFn;
   secrets: GroupSecrets;
-  gateway?: GatewayConfig;
   role?: GroupRole;
   corrections?: string;
   now?: () => number;
@@ -464,7 +461,6 @@ export async function replayTurn(log: GroupTurnLog, variant: Variant, deps: Repl
   const signal = AbortSignal.timeout(deps.timeoutMs ?? initialPolicy.totalMs);
   const loopDeps: LoopDeps = {
     store: unreachable('store'), secrets: deps.secrets, tools, streamFn: withThinking(deps.streamFn, variant.thinking), signal,
-    ...(deps.gateway ? { gateway: deps.gateway } : {}),
     ...(deps.clock ? { clock: deps.clock } : {}),
   };
   const outcome = await runAttempt(model, frozenPrompt(log)!, tools, loopDeps, turnToolNames(role), new ToolEffects(), log.group, system.text, []);
@@ -736,10 +732,8 @@ export async function execute(argv: readonly string[], io: Io): Promise<number> 
     if (new Set(variants.map(v => v.name)).size !== variants.length) throw new Error('变体名不能重复');
     const limit = int(p, 'limit', 1, 100_000);
     const traces = parseTraces(fs.readFileSync(tracesFile, 'utf8')).slice(0, limit);
-    const gateway = resolveGateway(io.env).config;
-    // Through the gateway only keyOnRequest models (Google AI Studio) still need their own key.
     const models = traces.flatMap(log => variants.map(v => modelFor(v, log)));
-    const needed = new Set<GroupSecretName>(models.filter(m => !gateway || m.keyOnRequest).map(m => m.secret));
+    const needed = new Set<GroupSecretName>(models.map(m => m.secret));
     const missing = [...needed].filter(name => !io.env[name]);
     if (missing.length) throw new Error(`缺少环境变量：${missing.join('、')}（只读环境变量，不打印值）`);
     let prior: ReplayRecord[] = [];
@@ -756,7 +750,6 @@ export async function execute(argv: readonly string[], io: Io): Promise<number> 
     const records = await runReplay(traces, variants, {
       streamFn: io.streamFn ?? directStream,
       secrets: { get: name => io.env[name] || undefined },
-      ...(gateway ? { gateway } : {}),
       ...(role ? { role } : {}),
       ...(correctionsFile ? { corrections: correctionsFrom(fs.readFileSync(correctionsFile, 'utf8')) } : {}),
       ...(int(p, 'timeout-ms', 1_000, 600_000) !== undefined ? { timeoutMs: int(p, 'timeout-ms', 1_000, 600_000)! } : {}),

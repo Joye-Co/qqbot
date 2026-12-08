@@ -34,7 +34,7 @@ const env = (db?: DatabaseSync, over: Record<string, unknown> = {}) => ({ GATEWA
 let seen = 0;
 const req = (p: string, init: RequestInit = {}) => {
   const headers = new Headers(init.headers);
-  if (!headers.has('cf-connecting-ip')) headers.set('cf-connecting-ip', `198.51.${(seen >> 8) & 255}.${seen++ & 255}`);
+  if (!headers.has('x-real-ip')) headers.set('x-real-ip', `198.51.${(seen >> 8) & 255}.${seen++ & 255}`);
   return new Request(`https://${HOST}${p}`, { ...init, headers });
 };
 

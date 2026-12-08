@@ -28,7 +28,7 @@ for (let i = 0; i < n; i++) {
   clearPublicReads();
   if (mode === 'cold') cache.clearProjectionCache();
   const before = statements;
-  const res = await worker.fetch(new Request(`https://${HOST}${pathname}`, { headers: { 'cf-connecting-ip': '203.0.113.10' } }), env);
+  const res = await worker.fetch(new Request(`https://${HOST}${pathname}`, { headers: { 'x-real-ip': '203.0.113.10' } }), env);
   const timing = res.headers.get('server-timing') ?? '';
   const body = await res.text();
   const t = Object.fromEntries([...timing.matchAll(/(\w+);dur=([\d.]+)/g)].map(m => [m[1], Number(m[2])]));

@@ -113,8 +113,8 @@ async function setup(over: Record<string, unknown> = {}) {
   };
   const edge = async (p: string, cookie?: string, body?: unknown, extra: Record<string, string> = {}) => {
     clearPublicReads();
-    const init: RequestInit = body === undefined ? { headers: { 'cf-connecting-ip': '203.0.113.10', ...(cookie ? { cookie } : {}), ...extra } }
-      : { method: 'POST', headers: { 'cf-connecting-ip': '203.0.113.10', origin: `https://${HOST}`, 'content-type': 'application/json', ...(cookie ? { cookie } : {}), ...extra }, body: JSON.stringify(body) };
+    const init: RequestInit = body === undefined ? { headers: { 'x-real-ip': '203.0.113.10', ...(cookie ? { cookie } : {}), ...extra } }
+      : { method: 'POST', headers: { 'x-real-ip': '203.0.113.10', origin: `https://${HOST}`, 'content-type': 'application/json', ...(cookie ? { cookie } : {}), ...extra }, body: JSON.stringify(body) };
     const r = await worker.fetch(new Request(`https://${HOST}${p}`, init), env);
     const text = await r.text();
     return { status: r.status, body: JSON.parse(text), text };

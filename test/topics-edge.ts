@@ -54,7 +54,7 @@ function envOf(raw: DatabaseSync, over: Record<string, string> = {}) {
 }
 
 async function call(env: object, method: string, pathname: string, body?: unknown) {
-  const init: RequestInit = { method, headers: { 'cf-connecting-ip': '203.0.113.9', origin: `https://${HOST}`, cookie: COOKIE } };
+  const init: RequestInit = { method, headers: { 'x-real-ip': '203.0.113.9', origin: `https://${HOST}`, cookie: COOKIE } };
   if (body !== undefined) init.body = JSON.stringify(body);
   const res = await worker.fetch(new Request(`https://${HOST}${pathname}`, init), env);
   return { status: res.status, body: await res.json() as any };
@@ -66,11 +66,50 @@ test('topic paths are migrated to the Worker (#1742)', () => {
   assert.equal(routeModeForPath({ ROUTE_ADMIN_TOPICS: 'origin' }, '/api/topics'), 'worker');
 });
 
-test('an empty catalog refuses instead of blanking the public view', async () => {
+test('a freshly migrated empty catalog returns 200 and allows creating the first root folder (#53)', async () => {
   const raw = d1();
-  const res = await call(envOf(raw), 'POST', '/api/topics', { op: 'create', id: 'x', name: 'X' });
-  assert.equal(res.status, 503);
-  assert.equal(res.body.code, 'TOPICS_D1_EMPTY');
+  const env = envOf(raw, { EDGE_ROUTES: 'public-entries' });
+  const revBefore = (raw.prepare("SELECT n FROM projection_revisions WHERE domain = 'topics'").get() as { n: number }).n;
+
+  const emptyCatalog = await call(env, 'GET', '/api/topics');
+  assert.equal(emptyCatalog.status, 200);
+  assert.deepEqual(emptyCatalog.body, { items: [] });
+
+  const emptyPending = await call(env, 'GET', '/api/topics/items?status=pending');
+  assert.equal(emptyPending.status, 200);
+  assert.deepEqual(emptyPending.body, { items: [], total: 0, page: 1, pageSize: 20 });
+  assert.equal((await call(env, 'GET', '/api/topics/items?topic=missing')).status, 404);
+  assert.equal((await call(env, 'POST', '/api/topics', { op: 'create', id: 'child', name: '子目录', parentId: 'missing' })).status, 404);
+
+  const created = await call(env, 'POST', '/api/topics', { op: 'create', id: 'getting-started', name: '入门指南', intro: '首个话题目录' });
+  assert.equal(created.status, 200);
+  assert.deepEqual(created.body, { ok: true });
+
+  const revAfter = (raw.prepare("SELECT n FROM projection_revisions WHERE domain = 'topics'").get() as { n: number }).n;
+  assert.equal(revAfter, revBefore + 1);
+  assert.equal((raw.prepare("SELECT value FROM kv_state WHERE namespace = 'topic_store' AND key = 'owner'").get() as { value: string }).value, 'worker');
+
+  const catalogAfter = await call(env, 'GET', '/api/topics');
+  assert.equal(catalogAfter.status, 200);
+  assert.deepEqual(catalogAfter.body, {
+    items: [{
+      id: 'getting-started', name: '入门指南', intro: '首个话题目录', position: 0,
+      qaCount: 0, knowledgeCount: 0, pendingCount: 0, children: [],
+    }],
+  });
+
+  const visitor = await call(env, 'GET', '/api/public/topics');
+  assert.equal(visitor.status, 200);
+  assert.deepEqual(visitor.body.items.map((item: { id: string; name: string }) => [item.id, item.name]), [['getting-started', '入门指南']]);
+});
+
+test('an unmigrated database without topic_nodes still returns 503 (#53)', async () => {
+  const raw = new DatabaseSync(':memory:');
+  raw.exec(`CREATE TABLE admin_sessions (token_hash TEXT PRIMARY KEY, expires_at TEXT NOT NULL) STRICT;`);
+  raw.prepare('INSERT INTO admin_sessions(token_hash, expires_at) VALUES (?, ?)').run(createHash('sha256').update(TOKEN).digest('hex'), '2099-01-01T00:00:00.000Z');
+  const env = envOf(raw);
+  assert.equal((await call(env, 'GET', '/api/topics')).status, 503);
+  assert.equal((await call(env, 'POST', '/api/topics', { op: 'create', id: 'x', name: 'X' })).status, 503);
 });
 
 test('worker answers and writes topic operations, and keeps the public view and entry steps in step', async () => {
@@ -310,7 +349,7 @@ test('admin pending titles use unpublished candidates and name a missing row (#1
   assert.equal(shown.includes(OVERRIDE), false);
 
   const anon = await worker.fetch(new Request(`https://${HOST}/api/topics/items?status=pending&pageSize=50`, {
-    headers: { 'cf-connecting-ip': '203.0.113.9', origin: `https://${HOST}` },
+    headers: { 'x-real-ip': '203.0.113.9', origin: `https://${HOST}` },
   }), env);
   assert.equal(anon.status, 401);
   assert.equal((await anon.text()).includes(QA_TITLE), false);

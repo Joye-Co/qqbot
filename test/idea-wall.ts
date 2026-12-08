@@ -25,7 +25,7 @@ const env = (db: DatabaseSync, over: Record<string, unknown> = {}) => ({ GATEWAY
 let seen = 0;
 const req = (p: string, init: RequestInit = {}) => {
   const headers = new Headers(init.headers);
-  headers.set('cf-connecting-ip', `198.51.${(seen >> 8) & 255}.${seen++ & 255}`);
+  headers.set('x-real-ip', `198.51.${(seen >> 8) & 255}.${seen++ & 255}`);
   return new Request(`https://${HOST}${p}`, { ...init, headers });
 };
 const pub = (e: never) => worker.fetch(req('/api/public/ideas'), e);

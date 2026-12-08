@@ -76,14 +76,6 @@ test("debug prints later in the browser and never loads the script, even when th
   assert.equal(await off.text(), SHELL);
 });
 
-test("the access cookie mark and the collector can both be added", async () => {
-  const res = await worker.fetch(req("/home"), env({ ...configured, ACCESS_TEAM_DOMAIN: "team.example", ACCESS_AUD: "aud" }));
-  const html = await res.text();
-  assert.match(html, /qqbot-public-credentials/);
-  assert.match(html, new RegExp(`data-website-id="${ID}"`));
-  assert.ok(html.indexOf("qqbot-public-credentials") < html.indexOf("data-website-id"));
-});
-
 test("csp helper leaves an unconfigured policy alone", () => {
   const csp = "default-src 'none'; script-src 'self'; connect-src 'self'";
   assert.equal(cspWithUmami(csp, ""), csp);

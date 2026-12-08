@@ -153,19 +153,19 @@ test('a faux tool call reads the entry through FTS and the answer can cite it', 
     assert.doesNotMatch(JSON.stringify(asked), /nickname|@example/);
   }
   let called = false;
-  const idle = configuredAsk({ AI_GATEWAY_BASE: 'https://gateway.example/v1', AI_GATEWAY_TOKEN: 'short' }, (async () => { called = true; return new Response(''); }) as typeof fetch);
+  const idle = configuredAsk({}, (async () => { called = true; return new Response(''); }) as typeof fetch);
   const empty = await idle({ question: TITLE, context: '', signal: new AbortController().signal, search: async () => '', hooks: { onText() {}, onStatus() {} } });
   assert.equal(empty.text, '');
   assert.equal(called, false);
   store.close();
 });
 
-test('the gateway call carries only the gateway token, so stored provider keys apply (#722)', async () => {
-  const token = 'aig-token-0123456789abcdef';
+test('configuredAsk calls direct DeepSeek with Authorization Bearer key and never leaks the key', async () => {
+  const apiKey = 'sk-deepseek-synthetic-0123456789';
   const seen: { url: string; headers: Headers }[] = [];
   const sse = [
-    'data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"deepseek-chat","choices":[{"index":0,"delta":{"role":"assistant","content":"网关已通"},"finish_reason":null}]}',
-    'data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"deepseek-chat","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}',
+    'data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"deepseek-flash","choices":[{"index":0,"delta":{"role":"assistant","content":"直连已通"},"finish_reason":null}]}',
+    'data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"deepseek-flash","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}',
     'data: [DONE]',
     '',
   ].join('\n\n');
@@ -174,18 +174,15 @@ test('the gateway call carries only the gateway token, so stored provider keys a
     seen.push({ url, headers: new Headers(init?.headers) });
     return new Response(sse, { headers: { 'content-type': 'text/event-stream' } });
   }) as typeof fetch;
-  const ask = configuredAsk({ AI_GATEWAY_BASE: 'https://gateway.ai.cloudflare.com/v1/acct/qqbot-staging/deepseek', AI_GATEWAY_TOKEN: token }, fake);
-  const result = await ask({ question: '网关测试', context: '', signal: new AbortController().signal, search: async () => '', hooks: { onText() {}, onStatus() {} } });
+  const ask = configuredAsk({ DEEPSEEK_API_KEY: apiKey }, fake);
+  const result = await ask({ question: '直连测试', context: '', signal: new AbortController().signal, search: async () => '', hooks: { onText() {}, onStatus() {} } });
   assert.equal(seen.length, 1);
   const [call] = seen;
-  assert.match(call.url, /^https:\/\/gateway\.ai\.cloudflare\.com\/v1\/acct\/qqbot-staging\/deepseek\//);
-  assert.equal(call.headers.get('cf-aig-authorization'), `Bearer ${token}`);
-  assert.equal(call.headers.get('authorization'), null);
-  assert.equal(call.headers.get('cf-aig-max-attempts'), '1');
-  assert.equal(call.headers.get('cf-aig-collect-log-payload'), 'false');
-  assert.doesNotMatch(call.url, new RegExp(token));
-  assert.doesNotMatch(JSON.stringify(result), new RegExp(token));
-  assert.equal(result.text, '网关已通');
+  assert.match(call.url, /^https:\/\/api\.deepseek\.com\//);
+  assert.equal(call.headers.get('authorization'), `Bearer ${apiKey}`);
+  assert.doesNotMatch(call.url, new RegExp(apiKey));
+  assert.doesNotMatch(JSON.stringify(result), new RegExp(apiKey));
+  assert.equal(result.text, '直连已通');
 });
 
 function agentEnv(db: DatabaseSync, over: Record<string, unknown> = {}) {
@@ -197,7 +194,7 @@ test('guest chat streams done and sets the cookie; the second request asks for l
   const env = agentEnv(store.db);
   const ask = async () => ({ text: '第一次免费回答' });
   const first = await handleWebAgent(new Request(`https://${HOST}/api/agent/chat`, {
-    method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.8' }, body: JSON.stringify({ message: '访客问夹夹' }),
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.8' }, body: JSON.stringify({ message: '访客问夹夹' }),
   }), env, { now: () => NOW, ask });
   assert.equal(first.status, 200);
   assert.match(first.headers.get('content-type') ?? '', /text\/event-stream/);
@@ -206,11 +203,11 @@ test('guest chat streams done and sets the cookie; the second request asks for l
   assert.match(body, /event: done/);
   assert.match(body, /第一次免费回答/);
   const again = await handleWebAgent(new Request(`https://${HOST}/api/agent/chat`, {
-    method: 'POST', headers: { 'content-type': 'application/json', cookie: 'qb_guest=1', 'cf-connecting-ip': '198.51.100.8' }, body: JSON.stringify({ message: '再问一次' }),
+    method: 'POST', headers: { 'content-type': 'application/json', cookie: 'qb_guest=1', 'x-real-ip': '198.51.100.8' }, body: JSON.stringify({ message: '再问一次' }),
   }), env, { now: () => NOW, ask });
   assert.equal(again.status, 401);
   assert.equal((await again.json() as { code: string }).code, 'login');
-  const quota = await handleWebAgent(new Request(`https://${HOST}/api/agent/quota`, { headers: { 'cf-connecting-ip': '198.51.100.9' } }), env, { now: () => NOW, ask });
+  const quota = await handleWebAgent(new Request(`https://${HOST}/api/agent/quota`, { headers: { 'x-real-ip': '198.51.100.9' } }), env, { now: () => NOW, ask });
   assert.deepEqual(await quota.json(), { tier: 'guest', limit: 1, remaining: 1 });
   const csrf = await handleWebAgent(new Request(`https://${HOST}/api/agent/chat`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'sec-fetch-site': 'cross-site' }, body: JSON.stringify({ message: '跨站' }),
@@ -232,7 +229,7 @@ test('every turn after quota is logged whole to the bucket: guests too, with the
   const ask = (input: Parameters<typeof runAgentTurn>[0] extends infer O ? Omit<O & object, 'streamFn' | 'model'> : never) =>
     runAgentTurn({ ...input, streamFn: faux.streamSimple, model: faux.getModel() as any });
   const res = await handleWebAgent(new Request(`https://${HOST}/api/agent/chat`, {
-    method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.20' }, body: JSON.stringify({ message: TITLE }),
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.20' }, body: JSON.stringify({ message: TITLE }),
   }), env, { now: () => NOW, ask });
   assert.equal(res.status, 200);
   assert.match(await res.text(), /event: done/);
@@ -267,14 +264,14 @@ test('every turn after quota is logged whole to the bucket: guests too, with the
 
   // A turn that fails after quota is logged too; a refusal before quota is not.
   const failed = await handleWebAgent(new Request(`https://${HOST}/api/agent/chat`, {
-    method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.21' }, body: JSON.stringify({ message: '没有回答的问题' }),
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.21' }, body: JSON.stringify({ message: '没有回答的问题' }),
   }), env, { now: () => NOW, ask: async () => ({ text: '' }) });
   assert.equal(failed.status, 502);
   assert.equal(puts.length, 2);
   assert.equal(JSON.parse(puts[1].body).status, 'failed');
   assert.deepEqual(store.db.prepare('SELECT status FROM web_agent_turns ORDER BY status').all().map(r => (r as { status: string }).status), ['failed', 'ok']);
   const refused = await handleWebAgent(new Request(`https://${HOST}/api/agent/chat`, {
-    method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.21' }, body: JSON.stringify({ message: '额度用完了' }),
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.21' }, body: JSON.stringify({ message: '额度用完了' }),
   }), env, { now: () => NOW, ask: askText('不会发生') });
   assert.equal(refused.status, 429);
   assert.equal(puts.length, 2);
@@ -285,7 +282,7 @@ test('every turn after quota is logged whole to the bucket: guests too, with the
   console.error = () => {};
   try {
     const ok = await handleWebAgent(new Request(`https://${HOST}/api/agent/chat`, {
-      method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.22' }, body: JSON.stringify({ message: '桶坏了也要回答' }),
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.22' }, body: JSON.stringify({ message: '桶坏了也要回答' }),
     }), broken, { now: () => NOW, ask: askText('照常回答') });
     assert.equal(ok.status, 200);
     assert.match(await ok.text(), /照常回答/);
@@ -303,7 +300,7 @@ test('an account session gets a thread, and WEB_AGENT_AT_EDGE does not proxy', a
   const ask = async () => ({ text: '登录后的回答' });
   const res = await handleWebAgent(new Request(`https://${HOST}/api/agent/chat`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', cookie: `${USER_COOKIE}=${token}`, 'cf-connecting-ip': '198.51.100.10' },
+    headers: { 'content-type': 'application/json', cookie: `${USER_COOKIE}=${token}`, 'x-real-ip': '198.51.100.10' },
     body: JSON.stringify({ message: TITLE }),
   }), env, { now: () => NOW, ask });
   assert.equal(res.status, 200, await res.clone().text());
@@ -325,7 +322,7 @@ test('#901: quota tells an account that QQ private chat is off, by the CLOUD_BIN
   const token = 'w'.repeat(43);
   store.db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(crypto.createHash('sha256').update(token).digest('hex'), 'user-1', T, '2026-12-15T00:00:00.000Z', T);
   const read = async (over: Record<string, unknown>, cookie?: string) => {
-    const res = await handleWebAgent(new Request(`https://${HOST}/api/agent/quota`, { headers: { 'cf-connecting-ip': '198.51.100.30', ...(cookie ? { cookie } : {}) } }), agentEnv(store.db, over), { now: () => NOW });
+    const res = await handleWebAgent(new Request(`https://${HOST}/api/agent/quota`, { headers: { 'x-real-ip': '198.51.100.30', ...(cookie ? { cookie } : {}) } }), agentEnv(store.db, over), { now: () => NOW });
     return (await res.json() as { qqPrivateOff?: boolean }).qqPrivateOff;
   };
   const account = `${USER_COOKIE}=${token}`;
@@ -342,7 +339,7 @@ test('#1393: quota tells the panel the CopilotKit runtime is on, for an account 
   const token = 'c'.repeat(43);
   store.db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(crypto.createHash('sha256').update(token).digest('hex'), 'user-1', T, '2026-12-15T00:00:00.000Z', T);
   const read = async (over: Record<string, unknown>, cookie?: string) => {
-    const res = await handleWebAgent(new Request(`https://${HOST}/api/agent/quota`, { headers: { 'cf-connecting-ip': '198.51.100.31', ...(cookie ? { cookie } : {}) } }), agentEnv(store.db, over), { now: () => NOW });
+    const res = await handleWebAgent(new Request(`https://${HOST}/api/agent/quota`, { headers: { 'x-real-ip': '198.51.100.31', ...(cookie ? { cookie } : {}) } }), agentEnv(store.db, over), { now: () => NOW });
     return await res.json() as { copilotkit?: boolean; remaining: number };
   };
   const account = `${USER_COOKIE}=${token}`;
@@ -381,7 +378,7 @@ test('#731: search results by id respect the scope, reach the question, and come
 
   const env = agentEnv(store.db);
   const res = await handleWebAgent(new Request(`https://${HOST}/api/agent/chat`, {
-    method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.31' }, body: JSON.stringify({ message: '访客问夹夹', sources: [] }),
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.31' }, body: JSON.stringify({ message: '访客问夹夹', sources: [] }),
   }), env, { now: () => NOW, ask: async () => ({ text: '一般性的回答。' }) });
   assert.match(await res.text(), /event: done\ndata: \{[^\n]*"cited":\[\]\}/);
   store.close();
@@ -471,11 +468,10 @@ test('without a TinyFish key the edge turn has the knowledge-base search only (#
 });
 
 test('configuredAsk passes the TinyFish key only as the tool header (#845)', async () => {
-  const token = 'aig-token-0123456789abcdef';
   const sse = ['data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"好"},"finish_reason":null}]}', 'data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}', 'data: [DONE]', ''].join('\n\n');
   const bodies: string[] = [];
   const fake = (async (_i: RequestInfo | URL, init?: RequestInit) => { bodies.push(String(init?.body)); return new Response(sse, { headers: { 'content-type': 'text/event-stream' } }); }) as typeof fetch;
-  const env = { AI_GATEWAY_BASE: 'https://gateway.ai.cloudflare.com/v1/acct/qqbot/deepseek', AI_GATEWAY_TOKEN: token };
+  const env = { DEEPSEEK_API_KEY: 'sk-deepseek-synthetic-0123456789' };
   const input = { question: '问', context: '', signal: new AbortController().signal, search: async () => '', hooks: { onText() {}, onStatus() {} } };
   await configuredAsk({ ...env, TINYFISH_API_KEY: 'tf-key-0123456789' }, fake)(input);
   await configuredAsk(env, fake)(input);
@@ -702,7 +698,7 @@ test('#1249: the edge keeps URL parameters and prose that look like markers, and
 });
 
 // #1331: a stop is a real stop. The lock goes at once, the turn is recorded aborted, the next question is not blocked.
-const stopRequest = (ip = '198.51.100.20', init: RequestInit = {}) => new Request(`https://${HOST}/api/agent/stop`, { method: 'POST', headers: { 'cf-connecting-ip': ip }, ...init });
+const stopRequest = (ip = '198.51.100.20', init: RequestInit = {}) => new Request(`https://${HOST}/api/agent/stop`, { method: 'POST', headers: { 'x-real-ip': ip }, ...init });
 
 test('a held lock is renewed by heartbeat, expires after LOCK_TTL_MS without one, and works after web_agent_blocked is dropped (#1331, #1775)', async () => {
   const { store, sql } = open();
@@ -760,7 +756,7 @@ test('POST /api/agent/stop frees the lock, records the turn as aborted, and the 
   const logs: { id: string; status: string; question: string }[] = [];
   const turnLog = async (log: { id: string; status: string; question: string }) => { logs.push(log); };
   const as = (path: string, body?: unknown) => new Request(`https://${HOST}${path}`, {
-    method: 'POST', headers: { 'content-type': 'application/json', cookie: `${USER_COOKIE}=${token}`, 'cf-connecting-ip': '198.51.100.30' }, body: JSON.stringify(body ?? {}),
+    method: 'POST', headers: { 'content-type': 'application/json', cookie: `${USER_COOKIE}=${token}`, 'x-real-ip': '198.51.100.30' }, body: JSON.stringify(body ?? {}),
   });
   const TURN_A = '11111111-aaaa-4bbb-8ccc-000000000001';
   const holdOf = () => store.db.prepare('SELECT holder, turn_id, started_at FROM web_agent_locks').all() as { holder: string; turn_id: string; started_at: string }[];
@@ -873,7 +869,7 @@ test('a running turn whose lock was stopped aborts at the next beat and the new 
 test('POST /api/agent/stop is rate limited like chat (#1331)', async () => {
   const { store } = open();
   const env = agentEnv(store.db, { AUTH_LIMIT: { limit: async () => ({ success: false }) } });
-  const res = await handleWebAgent(new Request(`https://${HOST}/api/agent/stop`, { method: 'POST', body: JSON.stringify({ turnId: TURN_A_ID }), headers: { 'cf-connecting-ip': '198.51.100.40' } }), env, { now: () => NOW });
+  const res = await handleWebAgent(new Request(`https://${HOST}/api/agent/stop`, { method: 'POST', body: JSON.stringify({ turnId: TURN_A_ID }), headers: { 'x-real-ip': '198.51.100.40' } }), env, { now: () => NOW });
   assert.equal(res.status, 429);
   assert.equal(res.headers.get('retry-after'), '60');
   store.close();
@@ -882,7 +878,7 @@ test('POST /api/agent/stop is rate limited like chat (#1331)', async () => {
 test('visitors behind one IP cannot stop each other: stop needs the id of that turn (#1331)', async () => {
   const { store } = open();
   const env = agentEnv(store.db, { WEB_AGENT_DAILY_LIMIT: '20' });
-  const post = (path: string, body: unknown, init: RequestInit = {}) => new Request(`https://${HOST}${path}`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.50' }, ...init });
+  const post = (path: string, body: unknown, init: RequestInit = {}) => new Request(`https://${HOST}${path}`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.50' }, ...init });
   const request = new AbortController();
   const hang = async (input: { signal: AbortSignal }) => { await new Promise(r => input.signal.addEventListener('abort', r, { once: true })); return { text: '', aborted: true }; };
   const first = handleWebAgent(post('/api/agent/chat', { message: '访客甲的问题', turnId: TURN_A_ID }, { signal: request.signal }), env, { now: () => NOW, ask: hang as never });
@@ -908,7 +904,7 @@ test('an account may stop without a turn id (after a refresh); a visitor may not
   const token = 'y'.repeat(43);
   store.db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(crypto.createHash('sha256').update(token).digest('hex'), 'user-1', T, '2026-12-15T00:00:00.000Z', T);
   const env = agentEnv(store.db, { WEB_AGENT_DAILY_LIMIT: '20' });
-  const stop = (cookie?: string) => new Request(`https://${HOST}/api/agent/stop`, { method: 'POST', body: '{}', headers: { 'cf-connecting-ip': '198.51.100.60', ...(cookie ? { cookie } : {}) } });
+  const stop = (cookie?: string) => new Request(`https://${HOST}/api/agent/stop`, { method: 'POST', body: '{}', headers: { 'x-real-ip': '198.51.100.60', ...(cookie ? { cookie } : {}) } });
   const sql = d1Sql(fakeD1(store.db));
   await claimLock(sql, 'u:user-1', NOW, LOCK_TTL_MS, { id: TURN_A_ID, at: T });
   await claimLock(sql, `g:${'k'.repeat(10)}`, NOW, LOCK_TTL_MS, { id: TURN_B, at: T });
@@ -1110,7 +1106,7 @@ test('#1460: a bind code sent to /api/agent/chat gets the bind steps over SSE; n
   const CODE = 'K7MQ4XW9';
   for (const message of [CODE, '绑定qq']) {
     const res = await handleWebAgent(new Request(`https://${HOST}/api/agent/chat`, {
-      method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.8' }, body: JSON.stringify({ message }),
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.8' }, body: JSON.stringify({ message }),
     }), env, { now: () => NOW, ask });
     assert.equal(res.status, 200);
     const body = await res.text();

@@ -6,7 +6,6 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import {
   DEFAULT_STAGING_VERSION_URL,
-  accessHeadersFromEnv,
   fetchStagingStatus,
   gitIn,
   planPromotion,
@@ -96,25 +95,17 @@ test('without --yes nothing is pushed', async () => {
   assert.throws(() => r.remote('refs/heads/production'));
 });
 
-test('fetchStagingStatus validates 40-hex commit, migrations.missing === 0, HTTP/JSON, and Access headers', async () => {
+test('fetchStagingStatus validates 40-hex commit, migrations.missing === 0, HTTP/JSON, and custom headers', async () => {
   const sha = 'A'.repeat(40);
   const { fetchImpl, calls } = versionFetch(() => ({
     body: { commit: sha, deployedAt: '2026-11-19T00:00:00Z', migrations: { expected: 10, missing: 0 } },
   }));
   const status = await fetchStagingStatus('https://staging.example.test/api/version', fetchImpl, {
-    'CF-Access-Client-Id': 'id-1',
-    'CF-Access-Client-Secret': 'sec-1',
+    'X-Custom-Check': 'ok-1',
   });
   assert.equal(status.commit, 'a'.repeat(40));
   assert.equal(status.migrations?.missing, 0);
-  assert.equal(calls[0].headers.get('cf-access-client-id'), 'id-1');
-  assert.equal(calls[0].headers.get('cf-access-client-secret'), 'sec-1');
-
-  assert.deepEqual(
-    accessHeadersFromEnv({ CF_ACCESS_CLIENT_ID: 'cid', CF_ACCESS_CLIENT_SECRET: 'csec' } as NodeJS.ProcessEnv),
-    { 'CF-Access-Client-Id': 'cid', 'CF-Access-Client-Secret': 'csec' },
-  );
-  assert.deepEqual(accessHeadersFromEnv({ CF_ACCESS_CLIENT_ID: 'only-id' } as NodeJS.ProcessEnv), {});
+  assert.equal(calls[0].headers.get('x-custom-check'), 'ok-1');
 
   await assert.rejects(
     fetchStagingStatus(DEFAULT_STAGING_VERSION_URL, versionFetch(() => ({ body: { commit: sha.toLowerCase(), migrations: { expected: 10, missing: 2 } } })).fetchImpl, {}),

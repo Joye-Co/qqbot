@@ -3,18 +3,14 @@
  * no SDKs. Credentials come from the caller (a private config file), never from the repository.
  * Results carry only status information: never the recipient, the body or a credential.
  */
-export type ProviderName = 'resend' | 'cloudflare' | 'postmark';
-export const PROVIDERS: readonly ProviderName[] = ['resend', 'cloudflare', 'postmark'];
+export type ProviderName = 'resend' | 'postmark';
+export const PROVIDERS: readonly ProviderName[] = ['resend', 'postmark'];
 
 export interface ProviderConfig {
   from: string;
-  /** resend: API key. cloudflare: API token with email sending permission. postmark: server token. */
+  /** resend: API key. postmark: server token. */
   token: string;
-  /** cloudflare only. */
-  accountId?: string;
 }
-/** `html` is optional (#304): without it every request stays plain text. `headers` (#1035, List-Unsubscribe) go to
- * resend and postmark; the cloudflare request here carries none, so they are dropped there. */
 export interface MailMessage { to: string; subject: string; text: string; html?: string; headers?: Record<string, string> }
 export interface SendResult { accepted: boolean; status: number; error?: string; ms: number }
 
@@ -25,8 +21,7 @@ export function validateProvider(name: string, raw: unknown): ProviderConfig {
   if (!PROVIDERS.includes(name as ProviderName)) throw new Error(`unknown provider ${name}`);
   const c = raw as Partial<ProviderConfig> | undefined;
   if (!c || typeof c.token !== 'string' || !c.token || typeof c.from !== 'string' || !FROM.test(c.from)) throw new Error(`${name}: token and from are required`);
-  if (name === 'cloudflare' && (typeof c.accountId !== 'string' || !/^[0-9a-f]{32}$/.test(c.accountId))) throw new Error('cloudflare: accountId is required');
-  return { from: c.from, token: c.token, ...(c.accountId ? { accountId: c.accountId } : {}) };
+  return { from: c.from, token: c.token };
 }
 export const validRecipient = (to: unknown): to is string => typeof to === 'string' && EMAIL.test(to);
 
@@ -37,8 +32,6 @@ function request(name: ProviderName, c: ProviderConfig, m: MailMessage): { url: 
   switch (name) {
     case 'resend':
       return { url: 'https://api.resend.com/emails', init: { method: 'POST', headers: { ...json, authorization: `Bearer ${c.token}` }, body: JSON.stringify({ from: c.from, to: [m.to], subject: m.subject, text: m.text, ...html, ...(headers ? { headers } : {}) }) } };
-    case 'cloudflare':
-      return { url: `https://api.cloudflare.com/client/v4/accounts/${c.accountId}/email/sending/send`, init: { method: 'POST', headers: { ...json, authorization: `Bearer ${c.token}` }, body: JSON.stringify({ from: c.from, to: m.to, subject: m.subject, text: m.text, ...html }) } };
     case 'postmark':
       return { url: 'https://api.postmarkapp.com/email', init: { method: 'POST', headers: { ...json, accept: 'application/json', 'x-postmark-server-token': c.token }, body: JSON.stringify({ From: c.from, To: m.to, Subject: m.subject, TextBody: m.text, ...(m.html ? { HtmlBody: m.html } : {}), ...(headers ? { Headers: Object.entries(headers).map(([Name, Value]) => ({ Name, Value })) } : {}), MessageStream: 'outbound' }) } };
   }
@@ -60,9 +53,8 @@ export async function sendMail(name: ProviderName, config: ProviderConfig, messa
     const res = await fetchImpl(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(15_000) });
     const body = await res.json().catch(() => ({}));
     const ms = Date.now() - started;
-    // Cloudflare answers 200 with success:false on some failures; Postmark reports ErrorCode in the body.
-    const accepted = res.ok && body?.success !== false && !(name === 'postmark' && body?.ErrorCode)
-      && !(name === 'cloudflare' && body?.result?.permanent_bounces?.length);
+    // Postmark reports ErrorCode in the body even on 2xx responses.
+    const accepted = res.ok && body?.success !== false && !(name === 'postmark' && body?.ErrorCode);
     return accepted ? { accepted, status: res.status, ms } : { accepted, status: res.status, error: errorCode(body), ms };
   } catch (e: any) {
     return { accepted: false, status: 0, error: String(e?.name ?? 'network_error'), ms: Date.now() - started };

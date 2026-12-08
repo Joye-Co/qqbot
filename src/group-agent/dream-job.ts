@@ -10,7 +10,6 @@ import { GOOGLE_AI_STUDIO_PROVIDER, GEMINI4_HYDROGEN_MODEL } from "../google-ai-
 import { runDreamCycle, type DreamCycleOptions } from "../dream/engine.js";
 import { listDreamPersonaVersions, readDreamRunPersonas, rollbackDreamPersona } from "../dream/store.js";
 import type { GroupSecretName } from "./catalog.js";
-import { resolveGateway, type GatewayEnv } from "./gateway.js";
 import { groupList } from "./ingest.js";
 import { runGroupRaw } from "./loop.js";
 import { traceExporterFor, type TraceEnv } from "../observability/exporter.js";
@@ -23,7 +22,7 @@ export const DREAM_RUN_PATH = "/dream/run";
 /** Cron runs outside the 90 s interactive chat queue: allow up to 5 minutes per xhigh pass. */
 const DREAM_BUDGET_MS = 300_000;
 
-export interface DreamJobEnv extends Pick<GroupAgentEnv, "DB" | GroupSecretName>, GatewayEnv, TraceEnv {
+export interface DreamJobEnv extends Pick<GroupAgentEnv, "DB" | GroupSecretName>, TraceEnv {
   CLOUD_GROUPS?: string;
   PERSONA_DREAM?: string;
 }
@@ -35,7 +34,6 @@ type Log = (event: string, data: Record<string, unknown>) => void;
 const defaultLog: Log = (event, data) => console.log(JSON.stringify({ event, ...data }));
 
 export function dreamGenerator(env: DreamJobEnv, log: Log = defaultLog, streamFn: StreamFn = defaultStream) {
-  const gateway = resolveGateway(env);
   const traces = traceExporterFor(env, "qqbot-group-agent", log);
   const secrets = {
     get(name: GroupSecretName) {
@@ -58,8 +56,6 @@ export function dreamGenerator(env: DreamJobEnv, log: Log = defaultLog, streamFn
         ...(traces ? { traces } : {}),
         secrets,
         streamFn,
-        gateway: gateway.config,
-        gatewayFallback: gateway.fallbackReason,
         policy: { ...initialPolicy, totalMs: DREAM_BUDGET_MS },
         remaining: () => Math.max(0, DREAM_BUDGET_MS - (Date.now() - started)),
         log,

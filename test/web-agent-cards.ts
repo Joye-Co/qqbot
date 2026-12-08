@@ -162,7 +162,7 @@ test('HTTP: the chat stream carries a `tool` event only when the host turns card
   const run = async (cardsOn: boolean) => {
     const { store } = open();
     const s = script(cards('见 /qa/qa00000001', call('show_answer_card', { qaId: 'qa00000001' }, 'x1')));
-    const res = await handleWebAgent(new Request('https://site.example/api/agent/chat', { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.9' }, body: JSON.stringify({ message: '后端怎么做' }) }),
+    const res = await handleWebAgent(new Request('https://site.example/api/agent/chat', { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.9' }, body: JSON.stringify({ message: '后端怎么做' }) }),
       { DB: fakeD1(store.db), ALLOWED_HOSTS: 'site.example', ACCOUNT_SECRET: 's'.repeat(43), WEB_AGENT_AT_EDGE: '1' } as any,
       { now: () => NOW, ...(cardsOn ? { cards: true } : {}), ask: async i => { await i.search('卡片测试 qa00000001 怎么做'); return runAgentTurn({ streamFn: s.streamFn, model: s.model, ...i }); } });
     const body = await res.text();
@@ -246,7 +246,7 @@ test('AG-UI host: the Worker path /api/agent/ag-ui turns the card tools on and f
     const body = pathname === '/api/agent/ag-ui'
       ? { threadId: 'client-thread', runId: 'run-1', messages: [{ id: 'm1', role: 'user', content: '后端怎么做' }], tools: [], context: [], state: {}, forwardedProps: {} }
       : { message: '后端怎么做' };
-    const res = await handleAgent(new Request(`https://site.example${pathname}`, { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.11' }, body: JSON.stringify(body) }),
+    const res = await handleAgent(new Request(`https://site.example${pathname}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.11' }, body: JSON.stringify(body) }),
       { DB: fakeD1(store.db), ALLOWED_HOSTS: 'site.example', ACCOUNT_SECRET: 's'.repeat(43), WEB_AGENT_AT_EDGE: '1' } as any,
       { now: () => NOW, ask: async (i: any) => { await i.search('卡片测试 qa00000001 怎么做'); return runAgentTurn({ streamFn: s.streamFn, model: s.model, ...i }); } });
     const text = await res.text();

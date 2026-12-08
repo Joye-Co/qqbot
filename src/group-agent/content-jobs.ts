@@ -1,11 +1,3 @@
-/**
- * #334 第 3 项: the group Worker's content jobs for cloud groups, on their own Cron Triggers (worker.ts):
- * knowledge extraction (src/dashboard/cloud-knowledge.ts) and entry distillation with automatic publishing
- * (src/entries/cloud-distill.ts). #334 第 5 项 adds topic classification (src/topics/cloud-classify.ts) and picks
- * (src/entries/cloud-picks.ts, global like the bot's). Off unless CLOUD_CONTENT names the job. The groups are CLOUD_GROUPS (the same list
- * as the connector's) that are also in DASHBOARD_GROUPS. Model calls go the way of the review job (reviewModel:
- * runGroupRaw, the backup chain, AI Gateway when MODEL_VIA_AI_GATEWAY is on).
- */
 import { d1Sql } from "../db/sql.js";
 import { runCloudKnowledge, type CloudKnowledgeResult } from "../dashboard/cloud-knowledge.js";
 import { runCloudEntries, type CloudEntriesResult } from "../entries/cloud-distill.js";
@@ -106,10 +98,7 @@ export async function runContentNow(job: RunNowJob, env: ContentJobEnv, log: Log
   }
 }
 
-/**
- * POST /content/run {"job": …}. Reached only through the dashboard Worker's GROUP_JOBS service binding: this Worker has
- * no workers.dev URL, preview URL or route (group-agent/wrangler.jsonc). The dashboard checks the admin session first.
- */
+/** Internal POST /content/run {"job": ...}, invoked after dashboard admin auth. */
 export async function handleContentRun(request: Request, env: ContentJobEnv, log: Log = defaultLog): Promise<Response> {
   const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
   if (request.method !== "POST") return reply(404, { error: "not_found" });

@@ -90,9 +90,9 @@ test("group object: a missing model key alerts once, without the question or any
   assert.equal(calls[0]!.body.detail.includes("备用模型已作答"), true);
 });
 
-test("group alert: env comes from ENVIRONMENT, else the gateway's CF_AIG_ENV", () => {
-  assert.equal(alertPayload("authentication", "google-ai-studio", { CF_AIG_ENV: "production" }, NOW).env, "production");
-  assert.equal(alertPayload("authentication", "google-ai-studio", { ENVIRONMENT: "staging", CF_AIG_ENV: "production" }, NOW).env, "staging");
+test("group alert: env comes from ENVIRONMENT, else unspecified", () => {
+  assert.equal(alertPayload("authentication", "google-ai-studio", { ENVIRONMENT: "production" }, NOW).env, "production");
+  assert.equal(alertPayload("authentication", "google-ai-studio", { ENVIRONMENT: "staging" }, NOW).env, "staging");
   assert.equal(alertPayload("authentication", "google-ai-studio", {}, NOW).env, "unspecified");
 });
 

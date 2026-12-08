@@ -4,7 +4,7 @@
 export async function limitPublicSearch(request, env) {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.pathname !== "/api/public/search" || !env.SEARCH_LIMIT) return undefined;
-  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const ip = request.headers.get("x-real-ip") || "unknown";
   const { success } = await env.SEARCH_LIMIT.limit({ key: ip });
   if (success) return undefined;
   return Response.json(

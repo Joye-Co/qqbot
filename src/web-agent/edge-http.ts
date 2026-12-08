@@ -65,9 +65,8 @@ interface EdgeEnv extends TraceEnv {
   ALLOWED_HOSTS?: string;
   ENVIRONMENT?: string;
   AUTH_LIMIT?: { limit(opts: { key: string }): Promise<{ success: boolean }> };
-  AI_GATEWAY_BASE?: string;
-  AI_GATEWAY_TOKEN?: string;
-  AI_GATEWAY_MODEL?: string;
+  DEEPSEEK_API_KEY?: string;
+  WEB_AGENT_MODEL?: string;
   /** TinyFish key for web_search and web_fetch (#845). Secret. Without it the web agent has the knowledge-base search only. */
   TINYFISH_API_KEY?: string;
   /** Optional GitHub token for read_github_repo (#1245); raises the rate limit. Secret. Unset: the anonymous API. */
@@ -151,7 +150,7 @@ async function viewerOf(env: EdgeEnv, request: Request, now: () => number): Prom
   // #1296: an /mcp ask for a signed-in account carries its viewer on the Request itself (no cookie to resolve).
   const viewer = forcedViewerOf(request) ?? await resolveViewer(await login.session(cookie(request, USER_COOKIE)), db, binder.inGroup);
   if (viewer.tier === 'visitor' || !viewer.userId) {
-    const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+    const ip = request.headers.get('x-real-ip') || 'unknown';
     return { login, who: { guestKey: login.keyedHash('web-guest-ip', ip) }, member: false };
   }
   const qqId = viewer.tier === 'member' ? viewer.qqId : undefined;
@@ -185,7 +184,7 @@ export async function handleWebAgent(request: Request, env: EdgeEnv, deps: EdgeH
   const sql = login.store.sql;
   const path = url.pathname;
   if (request.method === 'POST' && env.AUTH_LIMIT && (path === AGENT_CHAT_PATH || path === AGENT_STOP_PATH || path === FEEDBACK_PATH || path.startsWith(`${AGENT_THREADS_PATH}/`))) {
-    const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+    const ip = request.headers.get('x-real-ip') || 'unknown';
     const { success } = await env.AUTH_LIMIT.limit({ key: ip });
     if (!success) return rateLimited();
   }
@@ -223,7 +222,7 @@ export async function webAgentGate(request: Request, env: EdgeEnv, run: boolean,
   const { who } = session;
   const guest = 'guestKey' in who;
   if (request.method === 'POST' && env.AUTH_LIMIT) {
-    const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+    const ip = request.headers.get('x-real-ip') || 'unknown';
     const { success } = await env.AUTH_LIMIT.limit({ key: ip });
     if (!success) return rateLimited();
   }
