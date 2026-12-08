@@ -122,3 +122,9 @@ test('the idea wall entry says the byline is always 群友, never a nickname', (
   assert.doesNotMatch(body, /昵称/);
   assert.doesNotMatch(readFileSync(docFile, 'utf8'), /只显示点子、昵称/);
 });
+
+test('generic dev/ops questions do not trigger isSiteHelpQuery', () => {
+  for (const q of ['Docker 怎么部署 Nginx', 'pnpm 常用命令有哪些', 'GitHub PR review 怎么写好']) {
+    assert(!isSiteHelpQuery(q), q);
+  }
+});

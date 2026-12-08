@@ -110,12 +110,52 @@ export const SITE_ENTRIES: readonly SiteEntry[] = [
     asks: ['解读页是什么', '链接解读谁能看', '解读页为什么看不到追问'],
     body: '群里让夹夹读过的链接会有一页解读，地址形如 /digest/ 加一串编号。登录后能看到标题、一段话总结和要点；不登录打不开，过期的链接没有这一页。群友追问和被问次数只给仍在这个群、并且在这个群发过言的成员看，其他人那一栏是「追问只给这个群的成员看」。',
   },
+  {
+    id: 'project-overview', title: '项目介绍与整体架构', paths: [],
+    asks: ['qqbot 是什么项目', '这个项目是什么', '夹夹能做什么', '项目架构是什么', '整体架构一图流', '开源协议是什么'],
+    body: 'Joye-Co/qqbot（夹夹，MIT 开源）把 QQ 群里的工程讨论沉淀为可搜索的知识库网站与 /mcp 服务。核心链路：QQ 群（NapCat）经本地轻转发 connector/host/（单条出站 WebSocket，无需公网入站端口）连到 VPS 上的 Node.js 24 双进程服务——qqbot-connector（src/server/qqbot-connector.ts，路由与媒体中转）和 qqbot-app（src/server/qqbot-app.ts，统一承接 gateway/ 网关、Web 端「问夹夹」、dashboard-ui/ 前端、/mcp、Webhook、Cron 与群 Agent，数据存于 SQLite WAL），复杂图表可经无网只读 gVisor 沙箱（deploy/sandbox/ + qqbot-sandboxd）渲染为 PNG 卡片。dashboard-ui/src/brand/filo/ 角色插画归原作者保留权利，Fork 删除后会自动回退为中性图标。',
+  },
+  {
+    id: 'user-onboarding', title: '普通用户上手与成本引导', paths: [],
+    asks: ['普通用户怎么用夹夹', '新群友怎么上手', '群里怎么提问', '有哪些使用场景', '群里限频规则是什么', '为什么建议先搜再问'],
+    body: `普通用户有三个入口：1）QQ 群：在已开通群里 @夹夹 提问，支持文字、图片、引用消息、.md/文本 PDF 附件和链接解读；默认单人每分钟 5 次、单群每小时 30 次、单问上限 500 字（见 config.example.json 与 src/rate-limit.js）。2）网页端：先在 /search 搜已有答案，或在 /entries、/discussions、/reports、/interviews 浏览，也可在首页直接「问夹夹」（游客有少量免费提问，/login 登录后每天 ${SITE_DAILY_LIMIT} 次，不占群内频次）。3）MCP（/mcp）：在 Claude Code、Cursor、Codex 中查公开知识库。建议先搜再问，提问附上背景、报错和已试方案，节省社区公共 token 额度。`,
+  },
+  {
+    id: 'dev-quickstart', title: '开发者本地上手与目录导览', paths: [],
+    asks: ['开发者怎么上手', '怎么本地启动', '开发环境要求', '常用 pnpm 命令', '仓库目录结构', '怎么本地预览网站'],
+    body: '需 Node.js >= 24 与 pnpm（见 package.json），离线开发无需真实 QQ 或密钥。安装：pnpm install --frozen-lockfile --ignore-scripts 与 pnpm --dir dashboard-ui install --frozen-lockfile；从 config.example.json 复制 config.json（勿提交）。预览：pnpm --dir dashboard-ui build 后跑 node dashboard-ui/test/mock-api-server.mjs --dist dashboard-ui/build --data dashboard-ui/test/mock-showcase.json --port 4319。常用：pnpm typecheck、pnpm ci:hygiene、pnpm test、pnpm --dir dashboard-ui test、pnpm site-knowledge。目录：src/（核心与服务）、gateway/（网关与迁移）、connector/（QQ 转发）、dashboard-ui/（前端）、corpus/（语料）、deploy/（部署模板）、.agents/skills/（规范）。',
+  },
+  {
+    id: 'self-hosting', title: '自托管部署最小步骤', paths: [],
+    asks: ['怎么自托管部署', '怎么自己部署 qqbot', 'VPS 部署步骤', 'deploy/vps 怎么用', '自托管注意事项'],
+    body: '仓库为 0-doc 约定，模板在 deploy/vps/、connector/host/ 与 config.example.json，红线见 .agents/skills/vps-ops/SKILL.md。步骤：1）Linux VPS 备好 Node.js 24 与 Caddy，复制 deploy/vps/env.example（0640），填 ALLOWED_HOSTS、模型密钥（如 DEEPSEEK_API_KEY）与独立内部密钥（CONNECTOR_KEY、ACCOUNT_SECRET 等，勿复用）。2）按 deploy/vps/Caddyfile.example 配反代并清伪造头，启 deploy/vps/qqbot-app@.service 与 qqbot-connector@.service，更新用 deploy/vps/qqbot-vps-deploy.sh（验 /healthz、/api/version 并回滚）。3）NapCat 主机跑 connector/host/ 出站连服务端。4）可选：deploy/sandbox/ 沙箱（勿加 docker 组）、deploy/langfuse/ 观测。禁提交真实 config.json、*.env、Caddyfile.vps、*.sqlite。',
+  },
+  {
+    id: 'contributing-start', title: '如何参与贡献与新手入手点', paths: [],
+    asks: ['怎么参与贡献', '新手怎么入手', '怎么认领 Issue', '提 Issue 用什么模板', 'bug 和 feature 模板有什么区别'],
+    body: '开工前必读根目录 AGENTS.md、CONTRIBUTING.md，以及 .agents/skills/product-knowhow/SKILL.md（产品定位与不做清单）和 .agents/skills/repo-harness/SKILL.md（0-doc 规范）。提 Issue 请按 .github/ISSUE_TEMPLATE/ 选用模板：bug.md 填可复现缺陷与环境信息，enhancement.md 写场景与期望行为，docs.md 改根目录文档或 .agents/skills/；安全漏洞勿公开提 Issue，走 SECURITY.md 与 GitHub Security Advisories。认领前先确认不在非目标清单内并在 Issue 下留言。适合新手的入手点：已明确复现步骤的小 bug、补离线 node:test 单测、用 mock-api-server 预览的 dashboard-ui/ 界面改进，或完善 src/site-knowledge.ts 帮助条目。',
+  },
+  {
+    id: 'contributing-pr-ci', title: 'PR 规范、测试取舍与 CI 检查', paths: [],
+    asks: ['怎么提 PR', '分支命名规范是什么', 'Light Harness 测试有什么要求', 'CI 会跑哪些检查', 'Fork PR 有什么注意事项', 'review 流程是什么'],
+    body: '分支用 fix/、feat/、refactor/、docs/、chore/ 前缀，目标分支 main，按 .github/pull_request_template.md 填变更与实测命令。红线：禁建 docs/ 或白名单外子目录 .md；非 release/ 分支禁改 release-announcement.json 与 release-notes/；改用户可见站内功能须同步 src/site-knowledge.ts 并跑 pnpm site-knowledge；全程严格脱敏。Light Harness 测试取舍：离线用 node:test，修 bug 先写合成数据失败测试，不堆无意义 mock，禁新增 readFileSync 爬取 src/ 或 .md，禁新增根 test:* 脚本。CI（.github/workflows/ci.yml）必检 hygiene、typecheck、suites、gateway（UI 跑 dashboard.yml），纯 UI/文档 PR 按 changed-scope.mjs 跳过后端。Fork PR 跑托管 ubuntu-24.04 无密钥 runner，首次贡献需维护者批准 CI 并 review 合入。',
+  },
+  {
+    id: 'community-faq', title: '开发与使用常见 FAQ', paths: [],
+    asks: ['遇到报错先看哪里', 'ci:hygiene 报错怎么办', 'native-strict 测试失败怎么办', '哪些事 bot 不做', '去哪里反馈 bug'],
+    body: '报错先查：确认 Node.js >= 24 并用 pnpm install --frozen-lockfile --ignore-scripts 安装依赖；pnpm ci:hygiene 失败先看具体提示（常见原因：误建 docs/、未跑 pnpm site-knowledge、误动发版文件或触发 oss-privacy-check 脱敏门禁）；native-strict 测试若因 umask 失败可用 umask 0022 复跑；部署异常先查 systemctl status、/healthz 与 /api/version。bot 明确不做：不代写大段业务代码、不直接修改仓库代码、不查询或操作生产服务器与私有数据，也不替维护者做排期或合入承诺。反馈渠道：站内使用问题点问夹夹底部「遇到问题？报告给夹夹」或在群里 @夹夹；开源代码缺陷与建议到 GitHub Issues 按模板提交（注意脱敏）；安全漏洞走 SECURITY.md 私密通道。',
+  },
+  {
+    id: 'community-guidance', title: '社区引导边界（问上手与贡献时）', paths: [],
+    asks: ['能帮我改代码吗', '可以帮我写这个 PR 吗', '夹夹在社区里的定位是什么', '怎么用自己的 agent 开发 qqbot'],
+    body: '夹夹（群内常称「副校长」）在社区里承担「知识检索与上手引导」角色，不充当替贡献者写代码的开发代理，以控制群公共 token 消耗。当群友或访客问到项目怎么上手、怎么改代码、怎么提 PR 时，先给出精简要点与仓库真实入口（README.md、AGENTS.md、CONTRIBUTING.md、.agents/skills/ 与对应 Issue），再引导对方在本地克隆仓库、使用自己的 coding agent（如 Claude Code、Cursor、Codex 等）阅读规范并完成开发、测试与提交，不代写大段实现代码，也不编造仓库里不存在的文件或命令。',
+  },
 ];
 
 /** The prompt block for 网页问夹夹. */
 export function renderSiteHelp(): string {
   return [
-    '【站点帮助：夹夹知识库网站自己的功能，用户问到时只按这里答，并给站内路径；站点没有客服，不要建议「找客服」「联系站点客服」。不知道的功能不要编造，引导到「遇到问题？报告给夹夹」】',
+    '【站点帮助：夹夹知识库网站自己的功能及开源项目上手/贡献引导，用户问到时只按这里答，并给站内路径或仓库真实入口；站点没有客服，不要建议「找客服」「联系站点客服」。不知道的功能不要编造，引导到「遇到问题？报告给夹夹」；问到改代码或参与开发时只做入口与流程引导，不代写大段代码】',
     ...SITE_ENTRIES.map(e => `- ${e.title}：${e.body}`),
   ].join('\n');
 }
@@ -123,11 +163,11 @@ export function renderSiteHelp(): string {
 /** corpus/about-site.md, read by corpus_search in QQ group and private chats. Regenerate with `pnpm site-knowledge`. */
 export function renderSiteDoc(): string {
   return [
-    '# 站点帮助：夹夹网站有哪些功能、怎么用（绑定 QQ、每日次数、投稿、话题页、问夹夹）',
+    '# 站点帮助与社区上手指南（站内功能、项目上手、自托管与参与贡献）',
     '',
     '<!-- 由 src/site-knowledge.ts 生成，不要手改；改功能时改那里再运行 pnpm site-knowledge。 -->',
     '',
-    '这是夹夹配套知识库站点的功能说明。用户问站内功能、绑定、次数、投稿时按下面答，并给站内路径；站点没有客服。',
+    '这是夹夹配套知识库站点与开源社区上手/贡献指南。用户问站内功能、绑定、次数、投稿，或问项目是什么、怎么上手、怎么自托管、怎么贡献时按下面答，并给站内路径或仓库真实入口；站点没有客服，开发类请求只做引导、不代写大段代码。',
     '',
     ...SITE_ENTRIES.flatMap(e => [`## ${e.title}`, '', `常见问法：${e.asks.join('、')}。`, '', e.body, '']),
   ].join('\n');
@@ -136,7 +176,7 @@ export function renderSiteDoc(): string {
 /** Questions about how the binding code is built, not how to use it: general technical questions, not site help. */
 const TECHNICAL = /算法|设计|实现|原理|源码|代码|加密|哈希|hash|随机数|数据库|架构|碰撞|熵|安全性/i;
 
-/** A question about the site itself (not the QQ bot's usage, not general technical questions). */
+/** A question about the site itself or qqbot community onboarding/contributing (not general technical questions). */
 export function isSiteHelpQuery(query: string): boolean {
   return /about-site|站点帮助/i.test(query)
     || /(?:网站|站内|站点|网页版?|问夹夹)/i.test(query) && /(?:怎么|如何|在哪|是什么|是啥|有什么功能|有哪些功能|功能|次数|登录|绑定|投稿)/.test(query)
@@ -150,5 +190,10 @@ export function isSiteHelpQuery(query: string): boolean {
     // #1619：装 skill 也是站内的事。只问 skill 这个词、不提夹夹也不问怎么装，不算。
     || /\bskill\b/i.test(query) && /(?:夹夹|jiajia|(?:怎么|如何|怎样)\s*装)/i.test(query) && !TECHNICAL.test(query)
     // #1650：解读页是站内页。只提到「解读」不算，要连着解读页，并且在问谁能看或为什么没有追问。
-    || /解读页/.test(query) && /(?:追问|登录|谁能看)/.test(query) && !TECHNICAL.test(query);
+    || /解读页/.test(query) && /(?:追问|登录|谁能看)/.test(query) && !TECHNICAL.test(query)
+    || /(?:qqbot|夹夹|副校长|本项目|这个项目|开源仓库|这个仓库)/i.test(query) && /(?:是什么|是啥|能做什么|架构|上手|开发|本地|启动|自托管|部署|贡献|提\s*pr|issue|目录|命令|报错|改代码|写代码|生产数据|限频|成本|开源协议|定位)/i.test(query)
+    || /(?:怎么|如何|怎样|想|可以|新手).{0,6}(?:参与贡献|贡献代码|贡献|认领\s*issue|提\s*issue|给(?:本项目|这个项目|qqbot|夹夹|仓库)?提\s*pr|本地启动|上手开发|预览网站|入手)/i.test(query)
+    || /(?:自托管|deploy\/vps|qqbot-app|qqbot-connector|ci:hygiene|site-knowledge|light\s*harness|fork\s*pr|native-strict|issue\s*模板|pr\s*模板|contributing\.md|agents\.md)/i.test(query)
+    || /(?:本地开发|项目|仓库).{0,6}(?:pnpm|目录结构|架构|上手|贡献|本地启动)/i.test(query)
+    || /(?:报错先看哪|遇到报错.{0,4}(?:看哪|怎么查)|去哪里反馈|反馈\s*bug|哪些事.{0,4}不做|能帮我改代码|帮我写.{0,4}pr|查生产数据)/i.test(query);
 }
