@@ -7,7 +7,7 @@ import { createTestServer } from './vite-test-server.ts'
 import { documentTitle, parseRoute } from '../src/public/route.ts'
 import { internalPath } from '../src/public/router.ts'
 import { mcpPageView } from '../src/public/mcp-entry.ts'
-import { MCP_CLIENTS, MCP_PAGE, MCP_PATH, SKILL_PAGE, fillEndpoint, mcpLimits } from '../../gateway/lib/mcp-guide.js'
+import { MCP_CLIENTS, MCP_PAGE, MCP_PATH, SKILL_PAGE, agentSetupPrompt, fillEndpoint, mcpInstallLinks, mcpLimits } from '../../gateway/lib/mcp-guide.js'
 import { MCP_MINUTE_LIMIT, PLANS } from '../../gateway/worker/mcp-quota.js'
 import { MCP_PRIVACY_NOTES } from '../../gateway/lib/mcp-privacy-notes.js'
 import { MCP_KEY_PLACEHOLDER } from '../../gateway/lib/mcp-guide.js'
@@ -120,4 +120,21 @@ test('Claude Code card carries the .mcp.json snippet (#1611): valid JSON, endpoi
   assert.equal(parsed.mcpServers.jiajia.url, ENDPOINT)
   assert.equal(parsed.mcpServers.jiajia.headers.Authorization, 'Bearer ${JIAJIA_MCP_KEY}')
   assert.ok(plain.includes('"Authorization": "Bearer ${JIAJIA_MCP_KEY}"'))
+})
+
+test('quick-start deeplinks, agent setup prompt, and first-run guide come from mcp-guide without hardcoded domains (#18)', () => {
+  const { quickStart, firstRun } = MCP_PAGE
+  assert.ok(html.includes(`id="${quickStart.id}"`))
+  assert.ok(html.includes(`id="${firstRun.id}"`))
+  assert.ok(plain.includes(quickStart.title) && plain.includes(quickStart.installTitle) && plain.includes(quickStart.promptTitle))
+  assert.ok(plain.includes(firstRun.title) && plain.includes(firstRun.prompt))
+  for (const item of mcpInstallLinks(ENDPOINT)) {
+    assert.ok(html.includes(`data-testid="mcp-install-${item.id}"`), item.id)
+    assert.ok(html.includes(`href="${item.href.replaceAll('&', '&amp;')}"`), `${item.id} href`)
+    assert.ok(plain.includes(item.label) && plain.includes(item.note), item.id)
+  }
+  const setupPrompt = agentSetupPrompt(ENDPOINT)
+  assert.ok(plain.includes(setupPrompt))
+  assert.equal(html.includes('jiajia.fun'), false)
+  assert.equal(html.includes('target="_blank"'), false)
 })
