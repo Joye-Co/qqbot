@@ -1,5 +1,5 @@
 /**
- * #1146: a reasoning model (gemini4) that does not stream may take longer than 20 s to its first output.
+ * #1146: a reasoning model (hydrogen) that does not stream may take longer than 20 s to its first output.
  * The no-progress watch gives each turn a first-output allowance (policy.firstProgressMs / the catalog's
  * firstProgressMs) and, once the model has produced something, the 20 s idle limit. Synthetic models on
  * a fake clock; nothing here calls a provider.
@@ -20,7 +20,7 @@ import { GROUP_API_MODELS, firstProgressMsOf } from "../src/group-agent/catalog.
 import { fallbackFloorMs, firstProgressMsFor, initialPolicy } from "../src/queue-policy.js";
 
 const GROUP = "7";
-const GEMINI4 = { provider: "vercel-gateway", id: "google/gemini-4-argon" };
+const HYDROGEN = { provider: "google-ai-studio", id: "gemini-4-hydrogen" };
 const DS41 = { provider: "deepseek-official", id: "deepseek-flash" };
 
 class FakeClock implements Clock {
@@ -108,7 +108,7 @@ function setup(steps: Step[], options: { tools?: HostTool[]; deliver?: "absent" 
   const ask = async (turnId = "1", userId = "1001") => {
     const res = await agent.fetch(new Request("https://group-agent/turn", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ groupId: GROUP, turnId, userId, question: "活动几点", at: new Date(clock.now()).toISOString(), selected: options.selected ?? GEMINI4 }),
+      body: JSON.stringify({ groupId: GROUP, turnId, userId, question: "活动几点", at: new Date(clock.now()).toISOString(), selected: options.selected ?? HYDROGEN }),
     }));
     assert.equal(res.status, 202);
     await settle();
@@ -136,7 +136,7 @@ test("first output at 50 s: still aborted after the first-output allowance, and 
   const { clock, sent, logs, ask, starts } = setup([{ message: answer(), first: 50_000 }, silent()]);
   await ask();
   await clock.tick(44_000);
-  assert.equal(starts.length, 1, "gemini4 is still inside its 45 s allowance");
+  assert.equal(starts.length, 1, "hydrogen is still inside its 45 s allowance");
   await clock.tick(2_000);
   assert.equal(starts.length, 2, "aborted after 45 s, the backup starts");
   await clock.tick(250_000);
@@ -211,14 +211,14 @@ test("a failed or missing notice delivery is logged, never swallowed", async () 
   assert.deepEqual(absent.logs.filter(l => l.event === "group_notice_failed").map(l => l.data), [{ code: "no_progress", reason: "no_deliver" }]);
 });
 
-test("policy: gemini4 waits 45 s for its first output, the others 20 s, and the allowance leaves the backup its floor", () => {
+test("policy: hydrogen waits 45 s for its first output, the others 20 s, and the allowance leaves the backup its floor", () => {
   assert.equal(initialPolicy.progressMs, 20_000);
-  const gemini = GROUP_API_MODELS.find(m => m.id === GEMINI4.id)!;
+  const gemini = GROUP_API_MODELS.find(m => m.id === HYDROGEN.id)!;
   const ds = GROUP_API_MODELS.find(m => m.id === DS41.id)!;
   assert.equal(gemini.firstProgressMs, 45_000);
   assert.equal(ds.firstProgressMs, 20_000);
   // brain.ts looks the allowance up by name; a model without a catalog entry keeps the idle limit.
-  assert.equal(firstProgressMsOf(GEMINI4), 45_000);
+  assert.equal(firstProgressMsOf(HYDROGEN), 45_000);
   assert.equal(firstProgressMsOf({ provider: "openai", id: "other" }), undefined);
   assert.equal(firstProgressMsFor(initialPolicy, firstProgressMsOf({ provider: "openai", id: "other" })), 20_000);
   for (const model of GROUP_API_MODELS) {

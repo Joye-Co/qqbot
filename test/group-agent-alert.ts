@@ -30,20 +30,20 @@ function hook() {
 }
 
 test("group alert: payload has the scheduler's fields and fixed text only", () => {
-  const payload = alertPayload("authentication_unanswered", "vercel-gateway", { ENVIRONMENT: "staging" }, NOW);
+  const payload = alertPayload("authentication_unanswered", "google-ai-studio", { ENVIRONMENT: "staging" }, NOW);
   assert.deepEqual(Object.keys(payload), ["type", "env", "ts", "detail", "source"]);
   assert.equal(payload.type, "group_model_authentication");
   assert.equal(payload.source, "group-agent");
   assert.equal(payload.env, "staging");
-  assert.equal(payload.detail.startsWith("[qqbot staging] 群 Worker 模型凭据不可用（vercel-gateway）"), true);
+  assert.equal(payload.detail.startsWith("[qqbot staging] 群 Worker 模型凭据不可用（google-ai-studio）"), true);
   assert.equal(alertPayload("authentication", "../x\n", {}, NOW).detail.includes("../x"), false, "a provider id outside the pattern is not echoed");
 });
 
 test("group alert: no webhook is only a log; a bad URL is not called", async () => {
   const { calls, fetchImpl } = hook();
   const logs: Record<string, unknown>[] = [];
-  assert.equal(await new GroupAlerts({ ENVIRONMENT: "staging" }, { fetch: fetchImpl, log: (e, d) => logs.push({ e, ...d }) }).credential("vercel-gateway", false), true);
-  assert.equal(await new GroupAlerts({ ALERT_WEBHOOK_URL: "http://plain.example/hook" }, { fetch: fetchImpl }).credential("vercel-gateway", false), false);
+  assert.equal(await new GroupAlerts({ ENVIRONMENT: "staging" }, { fetch: fetchImpl, log: (e, d) => logs.push({ e, ...d }) }).credential("google-ai-studio", false), true);
+  assert.equal(await new GroupAlerts({ ALERT_WEBHOOK_URL: "http://plain.example/hook" }, { fetch: fetchImpl }).credential("google-ai-studio", false), false);
   assert.equal(calls.length, 0);
   assert.deepEqual(logs.map(l => l.reason), ["webhook_not_configured"]);
 });
@@ -52,16 +52,16 @@ test("group alert: one credential failure sends one webhook; a second within 30 
   let now = NOW;
   const { calls, fetchImpl } = hook();
   const alerts = new GroupAlerts(ENV, { fetch: fetchImpl, now: () => now });
-  await alerts.credential("vercel-gateway", false);
-  await alerts.credential("vercel-gateway", false);
+  await alerts.credential("google-ai-studio", false);
+  await alerts.credential("google-ai-studio", false);
   assert.equal(calls.length, 1);
   assert.equal(calls[0]!.url, ENV.ALERT_WEBHOOK_URL);
   assert.equal((calls[0]!.init.headers as Record<string, string>)["X-Alert"], "fixture-header");
   assert.equal(calls[0]!.init.redirect, "manual");
-  await alerts.credential("vercel-gateway", true);
+  await alerts.credential("google-ai-studio", true);
   assert.equal(calls.length, 2, "answered and unanswered have their own cooldown, like the bot");
   now += 30 * 60_000;
-  await alerts.credential("vercel-gateway", false);
+  await alerts.credential("google-ai-studio", false);
   assert.equal(calls.length, 3);
 });
 
@@ -73,13 +73,13 @@ test("group object: a missing model key alerts once, without the question or any
   const agent = new GroupAgent({ waitUntil: p => { pending.push(p); } }, ENV, {
     store: new MemoryGroupSessionStore(), streamFn: faux.streamSimple,
     // The primary's key is missing; the backup's is present.
-    secrets: { get: name => name === "VERCEL_AI_GATEWAY_KEY" ? undefined : "synthetic-key" },
+    secrets: { get: name => name === "GEMINI_API_KEY" ? undefined : "synthetic-key" },
     deliver: async () => "sent", alertFetch: fetchImpl,
   });
   for (const turnId of ["61", "62"]) {
     await agent.fetch(new Request("https://group-agent/turn", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ groupId: "7", turnId, userId: "1001", question: "私密问题内容", at: "2026-10-19T03:00:00.000Z", selected: { provider: "vercel-gateway", id: "google/gemini-4-argon" } }),
+      body: JSON.stringify({ groupId: "7", turnId, userId: "1001", question: "私密问题内容", at: "2026-10-19T03:00:00.000Z", selected: { provider: "google-ai-studio", id: "gemini-4-hydrogen" } }),
     }));
     await Promise.all(pending);
   }
@@ -91,9 +91,9 @@ test("group object: a missing model key alerts once, without the question or any
 });
 
 test("group alert: env comes from ENVIRONMENT, else the gateway's CF_AIG_ENV", () => {
-  assert.equal(alertPayload("authentication", "vercel-gateway", { CF_AIG_ENV: "production" }, NOW).env, "production");
-  assert.equal(alertPayload("authentication", "vercel-gateway", { ENVIRONMENT: "staging", CF_AIG_ENV: "production" }, NOW).env, "staging");
-  assert.equal(alertPayload("authentication", "vercel-gateway", {}, NOW).env, "unspecified");
+  assert.equal(alertPayload("authentication", "google-ai-studio", { CF_AIG_ENV: "production" }, NOW).env, "production");
+  assert.equal(alertPayload("authentication", "google-ai-studio", { ENVIRONMENT: "staging", CF_AIG_ENV: "production" }, NOW).env, "staging");
+  assert.equal(alertPayload("authentication", "google-ai-studio", {}, NOW).env, "unspecified");
 });
 
 /**
@@ -405,7 +405,7 @@ test("group alert (#1080): a raw token becomes Bearer; a custom header is unchan
   for (const row of cases) {
     const { calls, fetchImpl } = hook();
     const logs: Record<string, unknown>[] = [];
-    const ok = await new GroupAlerts({ ...base, ...row.env }, { fetch: fetchImpl, now: () => NOW, log: (e, d) => logs.push({ e, ...d }) }).credential("vercel-gateway", false);
+    const ok = await new GroupAlerts({ ...base, ...row.env }, { fetch: fetchImpl, now: () => NOW, log: (e, d) => logs.push({ e, ...d }) }).credential("google-ai-studio", false);
     assert.equal(ok, true, row.name);
     assert.equal(calls.length, 1, row.name);
     const headers = calls[0]!.init.headers as Record<string, string>;
@@ -420,7 +420,7 @@ test("group alert (#1080): a raw token becomes Bearer; a custom header is unchan
   ]) {
     const { calls, fetchImpl } = hook();
     const logs: Record<string, unknown>[] = [];
-    const ok = await new GroupAlerts({ ...base, ...row.env }, { fetch: fetchImpl, now: () => NOW, log: (e, d) => logs.push({ e, ...d }) }).credential("vercel-gateway", false);
+    const ok = await new GroupAlerts({ ...base, ...row.env }, { fetch: fetchImpl, now: () => NOW, log: (e, d) => logs.push({ e, ...d }) }).credential("google-ai-studio", false);
     assert.equal(ok, false, row.name);
     assert.equal(calls.length, 0, row.name);
     assert.equal(logs.some(entry => entry.reason === "auth_rejected"), true, row.name);

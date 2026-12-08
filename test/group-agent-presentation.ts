@@ -41,7 +41,7 @@ async function run(question: string, answers: string[]) {
   });
   await agent.fetch(new Request("https://group-agent/turn", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ groupId: GROUP, turnId: "71", userId: "1001", question, at: "2026-10-19T03:00:00.000Z", selected: { provider: "vercel-gateway", id: "google/gemini-4-argon" } }),
+    body: JSON.stringify({ groupId: GROUP, turnId: "71", userId: "1001", question, at: "2026-10-19T03:00:00.000Z", selected: { provider: "google-ai-studio", id: "gemini-4-hydrogen" } }),
   }));
   await Promise.all(pending);
   return { sent: router.sent, store };

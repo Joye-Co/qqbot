@@ -933,25 +933,22 @@ async function readBody(req) { let body = ''; for await (const chunk of req) bod
 // #960: the admin model page. Synthetic values only.
 const MODEL_NAMES = {
   ds41: 'DeepSeek V4.1 Flash · DeepSeek 官方',
-  gemini4: 'Gemini 4 Argon · Vercel AI Gateway',
   hydrogen: 'Gemini 4 Hydrogen · Google AI Studio',
 }
 const MODEL_IDS = {
   ds41: ['deepseek-official', 'deepseek-flash'],
-  gemini4: ['vercel-gateway', 'google/gemini-4-argon'],
   hydrogen: ['google-ai-studio', 'gemini-4-hydrogen'],
 }
-// #988: gemini4 shows why it is unavailable on a Worker without its key or the AI Gateway; hydrogen is callable.
+// #988: hydrogen shows why it is unavailable on a Worker without GEMINI_API_KEY; ds41 is callable.
 const MODEL_AVAILABLE = {
   ds41: { available: true },
-  gemini4: { available: false, note: '群 Worker 缺 VERCEL_AI_GATEWAY_KEY，也没经 AI Gateway' },
-  hydrogen: { available: true },
+  hydrogen: { available: false, note: '群 Worker 缺 GEMINI_API_KEY，也没经 AI Gateway' },
 }
 const modelMock = { setting: { primary: 'ds41', backup: [] }, source: 'row', updatedAt: '2026-10-19T03:12:00.000Z', updatedBy: 'password', audit: [
-  { at: '2026-10-19T03:12:00.000Z', actor: 'password', before: { primary: 'gemini4', backup: ['ds41'] }, after: { primary: 'ds41', backup: [] } },
-  { at: '2026-10-17T09:40:00.000Z', actor: 'access:admin@example.org', before: { primary: 'ds41', backup: [] }, after: { primary: 'gemini4', backup: ['ds41'] } },
+  { at: '2026-10-19T03:12:00.000Z', actor: 'password', before: { primary: 'hydrogen', backup: ['ds41'] }, after: { primary: 'ds41', backup: [] } },
+  { at: '2026-10-17T09:40:00.000Z', actor: 'access:admin@example.org', before: { primary: 'ds41', backup: [] }, after: { primary: 'hydrogen', backup: ['ds41'] } },
 
-], groups: [{ groupId: '20002', alias: 'gemini4', switchedAt: '2026-10-14T08:00:00.000Z' }, { groupId: '20005', alias: null, switchedAt: null }] }
+], groups: [{ groupId: '20002', alias: 'hydrogen', switchedAt: '2026-10-14T08:00:00.000Z' }, { groupId: '20005', alias: null, switchedAt: null }] }
 const modelChoice = alias => ({ alias, provider: MODEL_IDS[alias][0], id: MODEL_IDS[alias][1], name: MODEL_NAMES[alias], ...MODEL_AVAILABLE[alias] })
 function addIsoDays(day, n) {
   const [y, m, d] = day.split('-').map(Number)
@@ -971,7 +968,7 @@ function syntheticUsersMetrics(from, to) {
 function modelState() {
   const chain = [modelMock.setting.primary, ...modelMock.setting.backup].map(modelChoice)
   const topics = chain.filter(m => m.alias === 'ds41')
-  return { ...modelMock, availability: 'checked', choices: { primary: ['ds41', 'gemini4', 'hydrogen'].map(modelChoice), backup: ['ds41'].map(modelChoice) }, surfaces: [
+  return { ...modelMock, availability: 'checked', choices: { primary: ['ds41', 'hydrogen'].map(modelChoice), backup: ['ds41'].map(modelChoice) }, surfaces: [
     { key: 'group', label: 'QQ 群回答（云上群）', follows: true, models: chain, note: '没有单独设置模型的群用这里，下一轮生效' },
     { key: 'jobs', label: '后台任务：审核、提炼、日报', follows: true, models: chain, note: '下一次任务生效' },
     { key: 'topics', label: '话题归类', follows: true, models: topics.length ? topics : [modelChoice('ds41')], note: '只用其中的 DeepSeek V4.1 Flash；都不是时用 DeepSeek 官方' },

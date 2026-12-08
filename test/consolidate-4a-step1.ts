@@ -49,9 +49,9 @@ test('0100 backfill: qa_codes -> dashboard_messages.qa_code and model_settings_a
 
   // Existing model_settings_audit rows (both default and per-group).
   const defaultBefore = JSON.stringify({ primary: 'ds41', backup: [] });
-  const defaultAfter = JSON.stringify({ primary: 'gemini4', backup: ['ds41'] });
+  const defaultAfter = JSON.stringify({ primary: 'hydrogen', backup: ['ds41'] });
   const groupBefore = JSON.stringify({ group: '10001', alias: null });
-  const groupAfter = JSON.stringify({ group: '10001', alias: 'gemini4' });
+  const groupAfter = JSON.stringify({ group: '10001', alias: 'hydrogen' });
   db.prepare('INSERT INTO model_settings_audit(at, actor, before, after) VALUES (?, ?, ?, ?)').run('2026-10-19T03:00:00.000Z', 'password', defaultBefore, defaultAfter);
   db.prepare('INSERT INTO model_settings_audit(at, actor, before, after) VALUES (?, ?, ?, ?)').run('2026-10-19T04:00:00.000Z', 'access:admin@example.org', groupBefore, groupAfter);
 
@@ -105,14 +105,14 @@ test('domain isolation: model_settings audit writes and pruning never leak into 
   db.prepare("INSERT INTO review_audit(at, action, unit_id, detail, line_hash) VALUES (?, 'approve', 'message:01', '', 'rev-1')").run(revAt);
 
   // Write model settings + group choice (newer than revAt).
-  await writeModelSetting(sql, { primary: 'gemini4', backup: ['ds41'] }, 'password', NOW);
-  await writeGroupChoice(sql, '10001', 'gemini4', 'access:admin@example.org', NOW + 1000);
+  await writeModelSetting(sql, { primary: 'hydrogen', backup: ['ds41'] }, 'password', NOW);
+  await writeGroupChoice(sql, '10001', 'hydrogen', 'access:admin@example.org', NOW + 1000);
 
   // readModelAudit returns only model_settings rows.
   const modelAudit = await readModelAudit(sql);
   assert.equal(modelAudit.length, 2);
-  assert.deepEqual(modelAudit[0].after, { group: '10001', alias: 'gemini4' });
-  assert.deepEqual(modelAudit[1].after, { primary: 'gemini4', backup: ['ds41'] });
+  assert.deepEqual(modelAudit[0].after, { group: '10001', alias: 'hydrogen' });
+  assert.deepEqual(modelAudit[1].after, { primary: 'hydrogen', backup: ['ds41'] });
 
   // /api/automation and /api/meta see ONLY domain='review' rows, NOT newer model_settings rows!
   const env = { DB: fakeD1(db) };

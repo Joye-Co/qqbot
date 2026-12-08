@@ -99,7 +99,6 @@ export interface GroupAgentEnv extends GatewayEnv, AlertEnv, ContentAnnounceEnv,
   /** Comma-separated groups whose messages the dashboard keeps (the bot's publicGroupIds). Set in the dashboard. */
   DASHBOARD_GROUPS?: string;
   DEEPSEEK_API_KEY?: string;
-  VERCEL_AI_GATEWAY_KEY?: string;
   /** Google AI Studio key: sent on each request, also through the AI Gateway (catalog keyOnRequest). */
   GEMINI_API_KEY?: string;
   /** The bot's dashboard.publicSiteUrl: links in report and interview replies (#874). */

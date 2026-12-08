@@ -8,7 +8,7 @@ import { createFauxCore, fauxAssistantMessage, fauxText, fauxToolCall } from "@e
 import { backupChain } from "../src/backup-model.js";
 import { DEEPSEEK_OFFICIAL_PROVIDER, DEEPSEEK_V41_MODEL } from "../src/deepseek-official.js";
 import { GROUP_API_MODELS, groupThinkingLevel, isCodexSubscription, planGroupModels } from "../src/group-agent/catalog.js";
-import { GEMINI4_ARGON_MODEL, VERCEL_GATEWAY_PROVIDER } from "../src/vercel-gateway.js";
+import { GEMINI4_HYDROGEN_MODEL, GOOGLE_AI_STUDIO_PROVIDER } from "../src/google-ai-studio.js";
 import { runGroupRaw, runGroupTurn, type HostTool } from "../src/group-agent/loop.js";
 import { GroupAgent } from "../src/group-agent/object.js";
 import { MemoryGroupSessionStore } from "../src/group-agent/session-store.js";
@@ -50,7 +50,7 @@ function secrets(allow: (name: string) => boolean = () => true) {
   const seen: string[] = [];
   return {
     seen,
-    get(name: "DEEPSEEK_API_KEY" | "VERCEL_AI_GATEWAY_KEY") {
+    get(name: "DEEPSEEK_API_KEY" | "GEMINI_API_KEY") {
       seen.push(name);
       return allow(name) ? SECRET : undefined;
     },
@@ -64,7 +64,7 @@ function scripted(responses: Parameters<ReturnType<typeof createFauxCore>["setRe
 }
 
 /** Gemini first, then the reviewed backup (official DeepSeek): the two-tier chain the backup tests exercise. */
-const CMD = { provider: VERCEL_GATEWAY_PROVIDER, id: GEMINI4_ARGON_MODEL };
+const CMD = { provider: GOOGLE_AI_STUDIO_PROVIDER, id: GEMINI4_HYDROGEN_MODEL };
 
 test("memory store keeps groups apart and ignores a repeated claim", async () => {
   const store = new MemoryGroupSessionStore();
@@ -92,7 +92,7 @@ test("group tool names keep cloud replacements and omit local-only handoff", () 
 test("thinking level and codex classification for group models", () => {
   assert.equal(groupThinkingLevel({ provider: "anthropic-official", id: "claude-sonnet-4-6" }), "low");
   assert.equal(groupThinkingLevel({ provider: "deepseek-official", id: "deepseek-flash" }), undefined);
-  assert.equal(groupThinkingLevel({ provider: "vercel-gateway", id: "google/gemini-4-argon" }), "medium");
+  assert.equal(groupThinkingLevel({ provider: "google-ai-studio", id: "gemini-4-hydrogen" }), "low");
   assert.equal(isCodexSubscription({ provider: "openai-codex", id: "gpt-6-astra" }), true);
   assert.equal(isCodexSubscription(GROUP_API_MODELS[0]!), false);
 });
@@ -101,7 +101,7 @@ test("the API plan is the reviewed backup chain, and Codex is not an attempt", (
   const backup = [{ provider: DEEPSEEK_OFFICIAL_PROVIDER, id: DEEPSEEK_V41_MODEL }];
   const plan = planGroupModels({ text: "hi", images: 0, selected: CMD, backup });
   assert.deepEqual(plan.attempts.map(model => ({ provider: model.provider, id: model.id })), [
-    { provider: VERCEL_GATEWAY_PROVIDER, id: GEMINI4_ARGON_MODEL },
+    { provider: GOOGLE_AI_STUDIO_PROVIDER, id: GEMINI4_HYDROGEN_MODEL },
     ...backupChain({ brain: { backup } }),
   ]);
   // #960: with nothing selected the API default is official DeepSeek, and a chain that repeats it adds nothing.
@@ -132,7 +132,7 @@ test("a scripted turn keeps the model, the backup path, and the tool sequence", 
   assert.equal(answered.text, "周五 20:00");
   assert.deepEqual(answered.tools, ["corpus_search"]);
   assert.equal(answered.fallback, false);
-  assert.deepEqual(answered.attempts, [{ provider: VERCEL_GATEWAY_PROVIDER, id: GEMINI4_ARGON_MODEL, called: true }]);
+  assert.deepEqual(answered.attempts, [{ provider: GOOGLE_AI_STUDIO_PROVIDER, id: GEMINI4_HYDROGEN_MODEL, called: true }]);
   assert.equal(prompts.some(text => text.includes(SECRET)), false);
 
   const quota = scripted([
@@ -146,7 +146,7 @@ test("a scripted turn keeps the model, the backup path, and the tool sequence", 
   assert.equal(fell.fallback, true);
   assert.equal(fell.text, "备用回答");
   assert.deepEqual(fell.tools, ["corpus_search"]);
-  assert.deepEqual(fell.attempts.map(item => item.provider), [VERCEL_GATEWAY_PROVIDER, DEEPSEEK_OFFICIAL_PROVIDER]);
+  assert.deepEqual(fell.attempts.map(item => item.provider), [GOOGLE_AI_STUDIO_PROVIDER, DEEPSEEK_OFFICIAL_PROVIDER]);
   assert.equal((await store.load("7")).map(row => row.answer).join("|"), "周五 20:00|备用回答");
 
   const blocked = scripted([
@@ -202,10 +202,10 @@ test("a missing primary secret falls through once, and Codex is never requested"
     { store, secrets: cmdKey, tools: [corpus], streamFn: scripted([fauxAssistantMessage(fauxText("official"))]).streamSimple });
   assert.equal(fell.fallback, true);
   assert.deepEqual(fell.attempts, [
-    { provider: VERCEL_GATEWAY_PROVIDER, id: GEMINI4_ARGON_MODEL, called: false, failure: "authentication" },
+    { provider: GOOGLE_AI_STUDIO_PROVIDER, id: GEMINI4_HYDROGEN_MODEL, called: false, failure: "authentication" },
     { provider: DEEPSEEK_OFFICIAL_PROVIDER, id: DEEPSEEK_V41_MODEL, called: true },
   ]);
-  assert.deepEqual(cmdKey.seen, ["VERCEL_AI_GATEWAY_KEY", "DEEPSEEK_API_KEY"]);
+  assert.deepEqual(cmdKey.seen, ["GEMINI_API_KEY", "DEEPSEEK_API_KEY"]);
 });
 
 test("the group object accepts a turn before the model finishes and does not touch storage", async () => {
@@ -318,7 +318,7 @@ test("the worker routes one object per group and drops a mismatched body", async
 });
 
 test("a configured model stays the first attempt, and an unavailable one is not replaced", () => {
-  const gemini = { provider: VERCEL_GATEWAY_PROVIDER, id: GEMINI4_ARGON_MODEL };
+  const gemini = { provider: GOOGLE_AI_STUDIO_PROVIDER, id: GEMINI4_HYDROGEN_MODEL };
   const planned = planGroupModels({ text: "hi", images: 0, selected: gemini, backup: [] });
   assert.deepEqual(planned.attempts[0] && { provider: planned.attempts[0].provider, id: planned.attempts[0].id }, gemini);
   assert.equal(planned.attempts.some(model => model.provider === "cmd-code"), false);
@@ -335,7 +335,7 @@ test("a turn uses the selected group model instead of the API default", async ()
   const seen: { provider: string; id: string }[] = [];
   const result = await runGroupTurn({
     groupId: "10", turnId: "g1", question: "hi", at: "2026-10-15T03:00:00.000Z",
-    selected: { provider: VERCEL_GATEWAY_PROVIDER, id: GEMINI4_ARGON_MODEL },
+    selected: { provider: GOOGLE_AI_STUDIO_PROVIDER, id: GEMINI4_HYDROGEN_MODEL },
   }, {
     store, secrets: key, tools: [],
     streamFn: (model, context, options) => {
@@ -344,10 +344,10 @@ test("a turn uses the selected group model instead of the API default", async ()
     },
   });
   assert.equal(result.text, "gemini");
-  assert.equal(result.provider, VERCEL_GATEWAY_PROVIDER);
-  assert.equal(result.model, GEMINI4_ARGON_MODEL);
-  assert.deepEqual(seen[0], { provider: VERCEL_GATEWAY_PROVIDER, id: GEMINI4_ARGON_MODEL });
-  assert.equal(key.seen[0], "VERCEL_AI_GATEWAY_KEY");
+  assert.equal(result.provider, GOOGLE_AI_STUDIO_PROVIDER);
+  assert.equal(result.model, GEMINI4_HYDROGEN_MODEL);
+  assert.deepEqual(seen[0], { provider: GOOGLE_AI_STUDIO_PROVIDER, id: GEMINI4_HYDROGEN_MODEL });
+  assert.equal(key.seen[0], "GEMINI_API_KEY");
   const calls = { n: 0 };
   const skipped = await runGroupTurn({
     groupId: "10", turnId: "g2", question: "hi", at: "2026-10-15T03:01:00.000Z",

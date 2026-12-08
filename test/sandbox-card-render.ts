@@ -381,7 +381,7 @@ test('Langfuse trace and archive record rendered card PNG media (field=output), 
       question: '画张系统总览卡片',
       userId: '40004',
       at: '2026-12-04T04:00:00.000Z',
-      selected: { provider: 'vercel-gateway', id: 'google/gemini-4-argon' },
+      selected: { provider: 'google-ai-studio', id: 'gemini-4-hydrogen' },
     }),
   }));
   assert.equal(resp.status, 202);

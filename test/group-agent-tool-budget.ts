@@ -19,13 +19,13 @@ import type { DeliveryInput } from "../src/group-agent/deliver.js";
 import type { Clock } from "../src/protected-queue.js";
 import { initialPolicy } from "../src/queue-policy.js";
 import { userNotice } from "../src/user-notice.js";
-import { GEMINI4_ARGON_MODEL, VERCEL_GATEWAY_PROVIDER } from "../src/vercel-gateway.js";
+import { GEMINI4_HYDROGEN_MODEL, GOOGLE_AI_STUDIO_PROVIDER } from "../src/google-ai-studio.js";
 import { GROUP_TOOL_CALL_LIMIT, GROUP_TOOL_RESERVE_MS, PARTIAL_FINDINGS_LEAD, partialFindings, settleToolLimitAnswer, toolLimitFallback } from "../src/group-agent/tool-budget.js";
 
 process.env.QQBOT_MODEL_DIR = mkdtempSync(join(tmpdir(), "group-tool-budget-"));
 
 const GROUP = "7";
-const GEMINI = { provider: VERCEL_GATEWAY_PROVIDER, id: GEMINI4_ARGON_MODEL };
+const GEMINI = { provider: GOOGLE_AI_STUDIO_PROVIDER, id: GEMINI4_HYDROGEN_MODEL };
 const LEAD = "先说我查到的：";
 /** The hard cap (#1682) and the near-deadline reserve. Locked here so a silent change fails the test. */
 const TOOL_CAP = 8;

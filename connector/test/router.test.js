@@ -540,7 +540,7 @@ test("router: a group outside the whitelist is ignored", async () => {
   const { r, connect } = router({ ENVIRONMENT: "production", GROUP_AGENT: agent.ns });
   const c = connect();
   await c.hello();
-  await c.say(event(1, atBot(23, "hello"), WHEN, { inScope: false, groupModel: { alias: "gemini4" } }));
+  await c.say(event(1, atBot(23, "hello"), WHEN, { inScope: false, groupModel: { alias: "hydrogen" } }));
   assert.deepEqual(agent.calls, []);
   assert.deepEqual(c.ws.frames("ack"), [{ type: "ack", upTo: 1 }]);
   assert.equal(r.stats().days["2026-10-07"]["event:message.group"].n, 1);
@@ -557,7 +557,7 @@ test("router (#1742): handOff omits selected so the group object resolves models
   });
   const c = connect();
   await c.hello();
-  await c.say(event(1, atBot(30, "hello"), WHEN, { groupModel: { alias: "gemini4" }, rateLimit: limits }));
+  await c.say(event(1, atBot(30, "hello"), WHEN, { groupModel: { alias: "hydrogen" }, rateLimit: limits }));
   assert.equal(agent.calls.length, 1);
   assert.equal(agent.calls[0].body.selected, undefined);
 });

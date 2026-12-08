@@ -24,7 +24,7 @@ import { webTurnTrace } from "../src/web-agent/turn-trace.js";
 
 const AT = "2026-10-27T01:00:00.000Z";
 const GROUP = "20002", ASKER = "40004", SALT = "test-salt";
-const CMD = { provider: "vercel-gateway", id: "google/gemini-4-argon" };
+const CMD = { provider: "google-ai-studio", id: "gemini-4-hydrogen" };
 
 function fakeTraces(environment = "staging") {
   const calls: CallTrace[] = [];

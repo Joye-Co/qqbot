@@ -2,7 +2,7 @@ export const GOOGLE_AI_STUDIO_PROVIDER = "google-ai-studio";
 export const GEMINI4_HYDROGEN_MODEL = "gemini-4-hydrogen";
 export const GOOGLE_AI_STUDIO_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 
-/** Application budget, not the vendor window (same input budget as gemini4, #560). */
+/** Application budget, not the vendor window (#560). */
 export const GEMINI4_HYDROGEN_LIMITS = { contextWindow: 256_000, maxTokens: 65_536 } as const;
 
 /**

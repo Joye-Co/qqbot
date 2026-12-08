@@ -147,7 +147,7 @@ test("upstream: cloud refusals never call napcat; a read's result is forwarded",
 
 test("upstream: a group event keeps its type and carries the group model file", async (t) => {
   const { up, j, sockets } = harness(t, {
-    annotate: () => ({ type: "hijack", seq: 99, groupModel: { alias: "gemini4" }, inScope: true, admin: false, rateLimit: { perUserPerMin: 5, globalPerHour: 30, maxQuestionLen: 500 } }),
+    annotate: () => ({ type: "hijack", seq: 99, groupModel: { alias: "hydrogen" }, inScope: true, admin: false, rateLimit: { perUserPerMin: 5, globalPerHour: 30, maxQuestionLen: 500 } }),
   });
   j.append({ post_type: "message", message_type: "group", group_id: 10, message_id: 4 });
   up.start();
@@ -157,7 +157,7 @@ test("upstream: a group event keeps its type and carries the group model file", 
   assert.equal(frame.type, "event");
   assert.equal(frame.seq, 1);
   assert.equal(frame.event.message_id, 4);
-  assert.deepEqual(frame.groupModel, { alias: "gemini4" });
+  assert.deepEqual(frame.groupModel, { alias: "hydrogen" });
   assert.equal(frame.inScope, true);
   assert.equal(frame.admin, false);
   assert.equal(frame.rateLimit.maxQuestionLen, 500);

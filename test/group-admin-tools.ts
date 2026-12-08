@@ -164,7 +164,7 @@ test("#980 token_stats: an admin gets the bot's layout over all cloud groups, by
   await addUsage(sql, "2026-10-20", HERE, "deepseek", "deepseek-chat", [1000, 200, 30000, 0]);
   await addUsage(sql, "2026-10-21", HERE, "deepseek", "deepseek-chat", [500, 100, 2000, 0]);
   await addUsage(sql, "2026-10-21", ELSEWHERE, "deepseek", "deepseek-chat", [10, 10, 10, 0]);
-  await addUsage(sql, "2026-10-21", ELSEWHERE, "vercel-gateway", "google/gemini-4-argon", [100, 20, 0, 5]);
+  await addUsage(sql, "2026-10-21", ELSEWHERE, "google-ai-studio", "gemini-4-hydrogen", [100, 20, 0, 5]);
   const stats = tool(turn(), "token_stats", { sql, groupLabel: async () => HERE });
   const answer = text(await stats.execute("t1", {}));
   const parts = answer.split("\n\n");
@@ -172,7 +172,7 @@ test("#980 token_stats: an admin gets the bot's layout over all cloud groups, by
   assert.equal(parts[1], "合计：33,955 token");
   assert.equal(parts[2], "其中本群：33,800 token");
   assert.equal(parts[3], "deepseek/deepseek-chat：33,830 token\n输入 1,510；输出 310；缓存读取 32,010；缓存写入 0");
-  assert.equal(parts[4], "vercel-gateway/google/gemini-4-argon：125 token\n输入 100；输出 20；缓存读取 0；缓存写入 5");
+  assert.equal(parts[4], "google-ai-studio/gemini-4-hydrogen：125 token\n输入 100；输出 20；缓存读取 0；缓存写入 5");
   assert.match(parts[5]!, /^口径：总量=非缓存输入\+输出\+缓存读取\+缓存写入/);
   assert.match(parts[5]!, /不含/);
   assert.match(answer, /网页夹夹/);

@@ -1,12 +1,11 @@
 /**
  * Cloudflare AI Gateway for the group Durable Object (#712). Off by default: with the switch off,
  * or without a usable configuration, every URL and header is exactly the direct provider call.
- * With it on, every catalog model goes through the gateway: official DeepSeek and Vercel's Gemini with the key stored
- * there, Google AI Studio with the Worker's own key (CatalogModel.keyOnRequest) as the `key` query parameter.
+ * With it on, every catalog model goes through the gateway: official DeepSeek with the key stored there,
+ * Google AI Studio with the Worker's own key (CatalogModel.keyOnRequest) as the `key` query parameter.
  */
 import { DEEPSEEK_OFFICIAL_PROVIDER } from "../deepseek-official.js";
 import { GOOGLE_AI_STUDIO_PROVIDER } from "../google-ai-studio.js";
-import { VERCEL_GATEWAY_PROVIDER } from "../vercel-gateway.js";
 import { ProviderError } from "../provider-error.js";
 
 export interface GatewayEnv {
@@ -33,16 +32,11 @@ export type GatewayTask = "group-turn" | "group-raw";
 const ON = /^(1|true|on|yes)$/i;
 /**
  * Each catalog provider's path in the gateway (#988: every model goes through it when the switch is on). DeepSeek is a
- * built-in provider. Vercel AI Gateway is the custom provider with slug `vercel` (requests use `custom-vercel`) and base
- * URL `https://ai-gateway.vercel.sh` in both gateways, so the `/v1` of Vercel's OpenAI-compatible API is in our path
- * (Cloudflare custom providers: upstream = base URL + everything after `custom-{slug}/`, checked 2026-10-20). The slug
- * is a constant, not a variable: it is the same in both gateways. Google AI Studio is a built-in provider; its native API
- * path keeps the `v1beta` version, and the key goes as a query parameter (keyInQueryFetch).
+ * built-in provider. Google AI Studio is a built-in provider; its native API path keeps the `v1beta` version, and the
+ * key goes as a query parameter (keyInQueryFetch).
  */
-export const VERCEL_CUSTOM_SLUG = "vercel";
 const GATEWAY_PATH: Record<string, string> = {
   [DEEPSEEK_OFFICIAL_PROVIDER]: "deepseek",
-  [VERCEL_GATEWAY_PROVIDER]: `custom-${VERCEL_CUSTOM_SLUG}/v1`,
   [GOOGLE_AI_STUDIO_PROVIDER]: "google-ai-studio/v1beta",
 };
 
@@ -104,7 +98,7 @@ export interface ModelCost { input: number; output: number; cacheRead: number; c
 
 /**
  * Providers whose gateway cost comes from our catalog (cf-aig-custom-cost, #1734): a custom provider has no
- * price list in the gateway (Vercel), and Gemini 4 Hydrogen is newer than the gateway's; sending ours also keeps the
+ * price list in the gateway, and Gemini 4 Hydrogen is newer than the gateway's; sending ours also keeps the
  * gateway's cost equal to group_agent_usage. DeepSeek is built in and priced by the gateway.
  */
 export function gatewayPricedByCatalog(provider: string): boolean {

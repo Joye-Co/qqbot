@@ -3,12 +3,11 @@ import test from "node:test";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { createFauxCore, fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
-import { DEEPSEEK_OFFICIAL_PROVIDER } from "../src/deepseek-official.js";
-import { GOOGLE_AI_STUDIO_PROVIDER, GEMINI4_HYDROGEN_MODEL } from "../src/google-ai-studio.js";
-import { GEMINI4_ARGON_MODEL, VERCEL_GATEWAY_PROVIDER } from "../src/vercel-gateway.js";
+import { DEEPSEEK_OFFICIAL_PROVIDER, DEEPSEEK_V41_MODEL } from "../src/deepseek-official.js";
+import { GOOGLE_AI_STUDIO_BASE_URL, GOOGLE_AI_STUDIO_PROVIDER, GEMINI4_HYDROGEN_MODEL } from "../src/google-ai-studio.js";
 import { GROUP_API_MODELS, toAgentModel } from "../src/group-agent/catalog.js";
 import { geminiStream } from "../src/google-ai-studio-stream.js";
-import { KEY_IN_QUERY_HEADER, VERCEL_CUSTOM_SLUG, customCostHeader, gatewayBaseUrl, gatewayCost, gatewayHeaders, gatewayPricedByCatalog, groupLabel, keyInQueryFetch, resolveGateway, type GatewayEnv } from "../src/group-agent/gateway.js";
+import { KEY_IN_QUERY_HEADER, customCostHeader, gatewayBaseUrl, gatewayCost, gatewayHeaders, gatewayPricedByCatalog, groupLabel, keyInQueryFetch, resolveGateway, type GatewayEnv } from "../src/group-agent/gateway.js";
 import { runGroupRaw, runGroupTurn } from "../src/group-agent/loop.js";
 import { GroupAgent } from "../src/group-agent/object.js";
 import { MemoryGroupSessionStore } from "../src/group-agent/session-store.js";
@@ -36,8 +35,9 @@ function recorder(responses: Parameters<ReturnType<typeof createFauxCore>["setRe
 }
 
 /** These tests follow the Gemini tier then the official backup; with nothing selected the default is official DeepSeek only (#960). */
-const GEMINI = { provider: VERCEL_GATEWAY_PROVIDER, id: GEMINI4_ARGON_MODEL };
-const VERCEL_DIRECT = "https://ai-gateway.vercel.sh/v1";
+const GEMINI = { provider: GOOGLE_AI_STUDIO_PROVIDER, id: GEMINI4_HYDROGEN_MODEL };
+const DEEPSEEK = { provider: DEEPSEEK_OFFICIAL_PROVIDER, id: DEEPSEEK_V41_MODEL };
+const DEEPSEEK_DIRECT = "https://api.deepseek.com";
 
 async function turn(env: GatewayEnv, responses: Parameters<typeof recorder>[0], extra: { selected?: { provider: string; id: string } } = {}, keys: { get: (name: string) => string | undefined } = secrets) {
   const { seen, streamFn } = recorder(responses);
@@ -55,8 +55,8 @@ test("switch off or unset: direct URL, no gateway headers, no log", async () => 
   for (const env of [{}, { ...ON, MODEL_VIA_AI_GATEWAY: undefined }, { ...ON, MODEL_VIA_AI_GATEWAY: "false" }]) {
     const { seen, logs, result } = await turn(env, [fauxAssistantMessage(fauxText("ok"))]);
     assert.equal(result.text, "ok");
-    assert.equal(seen[0].baseUrl, GROUP_API_MODELS.find(m => m.provider === VERCEL_GATEWAY_PROVIDER)!.baseUrl);
-    assert.equal(seen[0].baseUrl, VERCEL_DIRECT);
+    assert.equal(seen[0].baseUrl, GROUP_API_MODELS.find(m => m.provider === GOOGLE_AI_STUDIO_PROVIDER)!.baseUrl);
+    assert.equal(seen[0].baseUrl, GOOGLE_AI_STUDIO_BASE_URL);
     assert.equal(seen[0].headers, undefined);
     assert.deepEqual(logs, []);
   }
@@ -65,7 +65,7 @@ test("switch off or unset: direct URL, no gateway headers, no log", async () => 
 test("switch on: gateway URL, auth, metadata without the group number, one attempt", async () => {
   const { seen, result } = await turn(ON, [fauxAssistantMessage(fauxText("ok"))]);
   assert.equal(result.text, "ok");
-  assert.equal(seen[0].baseUrl, "https://gateway.ai.cloudflare.com/v1/acct0001/gw-test/custom-vercel/v1");
+  assert.equal(seen[0].baseUrl, "https://gateway.ai.cloudflare.com/v1/acct0001/gw-test/google-ai-studio/v1beta");
   const headers = seen[0].headers!;
   assert.equal(headers["cf-aig-authorization"], `Bearer ${TOKEN}`);
   assert.equal(headers["cf-aig-max-attempts"], "1");
@@ -76,9 +76,9 @@ test("switch on: gateway URL, auth, metadata without the group number, one attem
   assert.equal(meta.task, "group-turn");
   assert.match(meta.group, /^g-[0-9a-f]{12}$/);
   assert.equal(headers["cf-aig-metadata"].includes("123456"), false);
-  // #1734: Vercel is a custom provider (no price list in the gateway) whose key is stored there.
-  assert.deepEqual(JSON.parse(headers["cf-aig-custom-cost"]), { per_token_in: 0.000002, per_token_out: 0.00001, per_cache_read_token: 0.0000001 });
-  assert.equal(headers[KEY_IN_QUERY_HEADER], undefined, "a stored key: nothing to move");
+  // #1734: Google AI Studio carries catalog pricing (without cache rates) and moves the key to the URL.
+  assert.deepEqual(JSON.parse(headers["cf-aig-custom-cost"]), { per_token_in: 0.0000015, per_token_out: 0.0000075 });
+  assert.equal(headers[KEY_IN_QUERY_HEADER], "1");
 });
 
 test("#1734 custom cost: per-token rates without exponents, catalog-priced providers only, nothing for a zero price", () => {
@@ -86,32 +86,32 @@ test("#1734 custom cost: per-token rates without exponents, catalog-priced provi
   assert.equal(customCostHeader({ input: 1, output: 2, cacheRead: 0, cacheWrite: 0.5 }), '{"per_token_in":0.000001,"per_token_out":0.000002,"per_cache_write_token":0.0000005}');
   assert.equal(customCostHeader({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }), undefined);
   assert.equal(gatewayPricedByCatalog(GOOGLE_AI_STUDIO_PROVIDER), true, "newer than the gateway's price list");
-  assert.equal(gatewayPricedByCatalog(VERCEL_GATEWAY_PROVIDER), true, "custom provider");
+  assert.equal(gatewayPricedByCatalog("vercel-gateway"), false, "retired provider");
   assert.equal(gatewayPricedByCatalog(DEEPSEEK_OFFICIAL_PROVIDER), false, "built-in: the gateway prices it itself");
   assert.equal(gatewayPricedByCatalog("constructor"), false);
   const hydrogen = { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 };
   assert.deepEqual(gatewayCost(GOOGLE_AI_STUDIO_PROVIDER, hydrogen), { input: 1.5, output: 7.5, cacheRead: 0, cacheWrite: 0 });
-  assert.deepEqual(gatewayCost(VERCEL_GATEWAY_PROVIDER, hydrogen), hydrogen, "others keep their cache rate");
+  assert.deepEqual(gatewayCost(DEEPSEEK_OFFICIAL_PROVIDER, hydrogen), hydrogen, "others keep their cache rate");
   const plain = gatewayHeaders(resolveGateway(ON).config!, { group: "g-x", task: "group-turn" });
   assert.equal(plain["cf-aig-custom-cost"], undefined);
   assert.equal(plain[KEY_IN_QUERY_HEADER], undefined);
 });
 
-test("#988 every catalog model goes through the gateway: deepseek built-in, vercel to custom-vercel, Google AI Studio built-in with the Worker's key in the URL", async () => {
+test("#988 every catalog model goes through the gateway: deepseek built-in, Google AI Studio built-in with the Worker's key in the URL", async () => {
   const config = resolveGateway(ON).config;
   assert.equal(gatewayBaseUrl(config, DEEPSEEK_OFFICIAL_PROVIDER), "https://gateway.ai.cloudflare.com/v1/acct0001/gw-test/deepseek");
-  assert.equal(gatewayBaseUrl(config, VERCEL_GATEWAY_PROVIDER), "https://gateway.ai.cloudflare.com/v1/acct0001/gw-test/custom-vercel/v1");
   assert.equal(gatewayBaseUrl(config, GOOGLE_AI_STUDIO_PROVIDER), "https://gateway.ai.cloudflare.com/v1/acct0001/gw-test/google-ai-studio/v1beta");
+  assert.equal(gatewayBaseUrl(config, "vercel-gateway"), undefined, "Vercel AI Gateway has no path any more");
   assert.equal(gatewayBaseUrl(config, "magpie-gateway"), undefined, "Magpie has no path any more");
-  assert.equal(VERCEL_CUSTOM_SLUG, "vercel");
   assert.equal(gatewayBaseUrl(config, "cmd-code"), undefined, "Command Code has no path any more");
   assert.equal(gatewayBaseUrl(config, "constructor"), undefined, "only the table's own keys");
   for (const model of GROUP_API_MODELS) assert.ok(gatewayBaseUrl(config, model.provider), model.provider);
-  const { seen } = await turn(ON, [fauxAssistantMessage(fauxText("d"))], { selected: { provider: DEEPSEEK_OFFICIAL_PROVIDER, id: "deepseek-flash" } }, { get: () => undefined });
+  const { seen } = await turn(ON, [fauxAssistantMessage(fauxText("d"))], { selected: DEEPSEEK }, { get: () => undefined });
   assert.equal(seen[0].baseUrl, "https://gateway.ai.cloudflare.com/v1/acct0001/gw-test/deepseek");
   assert.equal(seen[0].headers!["cf-aig-authorization"], `Bearer ${TOKEN}`);
   assert.equal(seen[0].headers!["cf-aig-custom-cost"], undefined, "DeepSeek is built in: the gateway has its price");
-  const gemini = await turn(ON, [fauxAssistantMessage(fauxText("g"))], { selected: { provider: GOOGLE_AI_STUDIO_PROVIDER, id: GEMINI4_HYDROGEN_MODEL } }, { get: name => name === "GEMINI_API_KEY" ? "synthetic-gemini-key" : undefined });
+  assert.equal(seen[0].headers![KEY_IN_QUERY_HEADER], undefined, "a stored key: nothing to move");
+  const gemini = await turn(ON, [fauxAssistantMessage(fauxText("g"))], { selected: GEMINI }, { get: name => name === "GEMINI_API_KEY" ? "synthetic-gemini-key" : undefined });
   assert.equal(gemini.result.text, "g");
   assert.equal(gemini.seen[0].baseUrl, "https://gateway.ai.cloudflare.com/v1/acct0001/gw-test/google-ai-studio/v1beta");
   assert.equal(gemini.seen[0].headers!["cf-aig-authorization"], `Bearer ${TOKEN}`);
@@ -186,7 +186,7 @@ test("switch on without a token falls back to direct and logs one line without s
   const { CF_AIG_TOKEN: _drop, ...noToken } = ON;
   const { seen, logs, result } = await turn(noToken, [fauxAssistantMessage(fauxText("ok"))]);
   assert.equal(result.text, "ok");
-  assert.equal(seen[0].baseUrl, VERCEL_DIRECT);
+  assert.equal(seen[0].baseUrl, GOOGLE_AI_STUDIO_BASE_URL);
   assert.equal(seen[0].headers, undefined);
   assert.deepEqual(logs, [{ event: "ai_gateway_direct", data: { reason: "missing_token" } }]);
   assert.equal(resolveGateway({ ...ON, CF_AIG_GATEWAY_ID: undefined }).fallbackReason, "missing_gateway");
@@ -215,7 +215,7 @@ test("raw prompts carry task group-raw and the same switch", async () => {
   const off = recorder([fauxAssistantMessage(fauxText("report"))]);
   await runGroupRaw({ system: "s", user: "u", groupId: "123456", selected: GEMINI }, { secrets, streamFn: off.streamFn });
   assert.equal(off.seen[0].headers, undefined);
-  assert.equal(off.seen[0].baseUrl, VERCEL_DIRECT);
+  assert.equal(off.seen[0].baseUrl, GOOGLE_AI_STUDIO_BASE_URL);
 });
 
 test("group label is stable, salted and does not contain the group id", async () => {
@@ -229,15 +229,15 @@ test("group label is stable, salted and does not contain the group id", async ()
 test("GroupAgent reads the switch from its env", async () => {
   const { seen, streamFn } = recorder([fauxAssistantMessage(fauxText("ok")), fauxAssistantMessage(fauxText("ok"))]);
   const on = new GroupAgent({}, { ...ON }, { streamFn, store: new MemoryGroupSessionStore() });
-  await on.turn({ groupId: "123456", turnId: "a", question: "hi", selected: GEMINI });
-  const off = new GroupAgent({}, { VERCEL_AI_GATEWAY_KEY: "k" }, { streamFn, store: new MemoryGroupSessionStore() });
-  await off.turn({ groupId: "123456", turnId: "a", question: "hi", selected: GEMINI });
-  assert.equal(seen[0].baseUrl, "https://gateway.ai.cloudflare.com/v1/acct0001/gw-test/custom-vercel/v1", "through the gateway without VERCEL_AI_GATEWAY_KEY");
-  assert.equal(seen[1].baseUrl, VERCEL_DIRECT);
+  await on.turn({ groupId: "123456", turnId: "a", question: "hi", selected: DEEPSEEK });
+  const off = new GroupAgent({}, { DEEPSEEK_API_KEY: "k" }, { streamFn, store: new MemoryGroupSessionStore() });
+  await off.turn({ groupId: "123456", turnId: "a", question: "hi", selected: DEEPSEEK });
+  assert.equal(seen[0].baseUrl, "https://gateway.ai.cloudflare.com/v1/acct0001/gw-test/deepseek", "through the gateway without DEEPSEEK_API_KEY");
+  assert.equal(seen[1].baseUrl, DEEPSEEK_DIRECT);
 });
 
 test("switch on: no provider key on the request, so the gateway's stored key applies (#722)", async () => {
-  const { seen, result } = await turn(ON, [fauxAssistantMessage(fauxText("ok"))], {}, { get: () => undefined });
+  const { seen, result } = await turn(ON, [fauxAssistantMessage(fauxText("ok"))], { selected: DEEPSEEK }, { get: () => undefined });
   assert.equal(result.text, "ok");
   assert.notEqual(seen[0].apiKey, "synthetic-provider-key");
   const sent: Headers[] = [];
