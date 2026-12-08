@@ -191,7 +191,6 @@ export function isSiteHelpQuery(query: string): boolean {
     || /\bskill\b/i.test(query) && /(?:夹夹|jiajia|(?:怎么|如何|怎样)\s*装)/i.test(query) && !TECHNICAL.test(query)
     // #1650：解读页是站内页。只提到「解读」不算，要连着解读页，并且在问谁能看或为什么没有追问。
     || /解读页/.test(query) && /(?:追问|登录|谁能看)/.test(query) && !TECHNICAL.test(query)
-    // 社区上手、自托管、参与贡献与引导边界：限定到明确指向本项目/夹夹/贡献与自托管流程的问法，不拦通用技术题。
     || /(?:qqbot|夹夹|副校长|本项目|这个项目|开源仓库|这个仓库)/i.test(query) && /(?:是什么|是啥|能做什么|架构|上手|开发|本地|启动|自托管|部署|贡献|提\s*pr|issue|目录|命令|报错|改代码|写代码|生产数据|限频|成本|开源协议|定位)/i.test(query)
     || /(?:怎么|如何|怎样|想|可以|新手).{0,6}(?:参与贡献|贡献代码|贡献|认领\s*issue|提\s*issue|给(?:本项目|这个项目|qqbot|夹夹|仓库)?提\s*pr|本地启动|上手开发|预览网站|入手)/i.test(query)
     || /(?:自托管|deploy\/vps|qqbot-app|qqbot-connector|ci:hygiene|site-knowledge|light\s*harness|fork\s*pr|native-strict|issue\s*模板|pr\s*模板|contributing\.md|agents\.md)/i.test(query)

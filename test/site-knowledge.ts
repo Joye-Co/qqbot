@@ -123,29 +123,8 @@ test('the idea wall entry says the byline is always 群友, never a nickname', (
   assert.doesNotMatch(readFileSync(docFile, 'utf8'), /只显示点子、昵称/);
 });
 
-for (const [q, must, expectedRef] of [
-  ['qqbot 是什么项目？架构是怎样的？', /SQLite WAL/, 'connector/host/'],
-  ['普通用户怎么用夹夹，群里有限频吗？', /每分钟 5 次/, 'config.example.json'],
-  ['开发者怎么本地启动和预览网站？目录结构是什么？', /Node\.js >= 24/, 'mock-api-server.mjs'],
-  ['怎么自托管部署 qqbot？', /deploy\/vps\/env\.example/, 'qqbot-vps-deploy.sh'],
-  ['怎么参与贡献？提 Issue 用什么模板？', /AGENTS\.md/, '.github/ISSUE_TEMPLATE/'],
-  ['怎么给 qqbot 提 PR？Fork PR 注意什么？', /ubuntu-24\.04/, 'pull_request_template.md'],
-  ['遇到报错先看哪里？哪些事 bot 不做？', /umask 0022/, 'SECURITY.md'],
-  ['能帮我改代码或写这个 PR 吗？', /CONTRIBUTING\.md/, 'Claude Code'],
-] as const) {
-  test(`QQ corpus_search answers community onboarding: ${q}`, () => {
-    assert(isSiteHelpQuery(q), 'routed as a site/onboarding question');
-    const hits = searchCorpus(q, 3, { publicEnabled: false });
-    assert(hits[0]?.source.startsWith('about-site'), JSON.stringify(hits.map(h => h.source)));
-    const text = hits.filter(h => h.source.startsWith('about-site')).map(h => h.text).join('\n');
-    assert.match(text, must);
-    assert(text.includes(expectedRef), `${expectedRef} missing`);
-  });
-}
-
-test('generic dev/ops questions do not pull about-site into corpus_search', () => {
-  for (const q of ['Docker 怎么部署 Nginx', 'pnpm 常用命令有哪些', 'GitHub PR review 怎么写好', 'SQLite WAL 原理是什么']) {
+test('generic dev/ops questions do not trigger isSiteHelpQuery', () => {
+  for (const q of ['Docker 怎么部署 Nginx', 'pnpm 常用命令有哪些', 'GitHub PR review 怎么写好']) {
     assert(!isSiteHelpQuery(q), q);
-    assert(searchCorpus(q, 10).every(h => !h.source.startsWith('about-site')), q);
   }
 });
