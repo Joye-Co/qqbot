@@ -22,9 +22,8 @@ export const MODEL_ALIASES = Object.freeze([
  * Aliases that no longer exist, and the alias a stored value is read as. `ds` was Command Code's DeepSeek V4.1 Flash
  * (#988), read as the same model on the official channel. `gpt6`, `gpt6a`, `gpt6p`, `gpt61s`, and `luna` were personal
  * Codex subscription aliases (#102), retired into `ds41`. The three `ag-*` were Antigravity's Gemini 4 models through
- * Magpie (#1716), and `gemini4` was Gemini 4 Argon through Vercel AI Gateway; all four read as Gemini 4 Hydrogen on
- * Google AI Studio. Only for values already stored (D1 rows, the bot's model files): a new retired alias is refused
- * like any unknown alias.
+ * Magpie (#1716), read as Gemini 4 Hydrogen on Google AI Studio. Only for values already stored (D1 rows, the bot's
+ * model files): a new retired alias is refused like any unknown alias.
  */
 export const RETIRED_ALIASES = Object.freeze({
   ds: "ds41",
@@ -36,7 +35,6 @@ export const RETIRED_ALIASES = Object.freeze({
   "ag-carbon": "hydrogen",
   "ag-argon": "hydrogen",
   "ag-hydrogen": "hydrogen",
-  gemini4: "hydrogen",
 });
 
 /** A stored alias as it is read now: a retired one becomes its replacement, anything else is returned unchanged. */

@@ -104,7 +104,6 @@ test("#876 switch_model: an admin's switch is the next turn's model; Codex alias
   const sw = tool(turn(), "switch_model", sql)!;
   assert.match(text(await sw.execute("c1", {})), /当前大脑模型：未设置（跟随后台默认 ds41）/);
   assert.match(text(await sw.execute("c2", { model: "gpt6" })), /gpt6 已停用，请改用 ds41/);
-  assert.match(text(await sw.execute("c2a", { model: "gemini4" })), /gemini4 已停用，请改用 hydrogen/);
   assert.match(text(await sw.execute("c2b", { model: "nope" })), /云上群没有叫 nope 的模型/);
   assert.match(text(await sw.execute("c3", { model: "HYDROGEN" })), /已切换为 hydrogen/);
   assert.deepEqual(await readGroupModel(sql, GROUP), { alias: "hydrogen", provider: "google-ai-studio", id: GEMINI4_HYDROGEN_MODEL });

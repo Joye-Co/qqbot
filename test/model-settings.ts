@@ -56,22 +56,19 @@ test("#960 validation: unknown, Codex, unreviewed backups, duplicates and the pr
   assert.deepEqual(validModelSetting({ primary: "ds41", backup: [] }), { primary: "ds41", backup: [] });
   for (const bad of [
     null, "ds41", {}, { primary: "nope", backup: [] }, { primary: "gpt6", backup: [] }, { primary: "sonnet55", backup: [] },
-    { primary: "gemini4", backup: [] },
     { primary: "ds41", backup: ["hydrogen"] }, { primary: "ds41", backup: ["ds41"] }, { primary: "hydrogen", backup: ["ds41", "ds41"] },
     { primary: "ds41" }, { primary: "ds41", backup: "ds41" }, { primary: "hydrogen", backup: ["ds41", "ds41", "ds41", "ds41"] },
   ]) assert.equal(validModelSetting(bad), undefined, JSON.stringify(bad));
 });
 
 test("#988 Command Code is gone: a new ds is refused on save; a stored ds reads as ds41, deduplicated", () => {
-  for (const bad of [{ primary: "ds", backup: [] }, { primary: "hydrogen", backup: ["ds"] }, { primary: "ds41", backup: ["ds"] }, { primary: "gemini4", backup: ["ds41"] }]) {
+  for (const bad of [{ primary: "ds", backup: [] }, { primary: "hydrogen", backup: ["ds"] }, { primary: "ds41", backup: ["ds"] }]) {
     assert.equal(validModelSetting(bad), undefined, `save refuses ${JSON.stringify(bad)}`);
   }
   assert.deepEqual(storedModelSetting({ primary: "ds", backup: [] }), { primary: "ds41", backup: [] });
   assert.deepEqual(storedModelSetting({ primary: "ds", backup: ["ds41"] }), { primary: "ds41", backup: [] }, "a backup equal to the new primary goes");
   assert.deepEqual(storedModelSetting({ primary: "hydrogen", backup: ["ds", "ds41"] }), { primary: "hydrogen", backup: ["ds41"] }, "the two DeepSeek tiers become one");
   assert.deepEqual(storedModelSetting({ primary: "HYDROGEN", backup: [" DS "] }), { primary: "hydrogen", backup: ["ds41"] });
-  assert.deepEqual(storedModelSetting({ primary: "gemini4", backup: ["ds", "ds41"] }), { primary: "hydrogen", backup: ["ds41"] }, "retired gemini4 reads as hydrogen");
-  assert.deepEqual(storedModelSetting({ primary: "GEMINI4", backup: [" DS "] }), { primary: "hydrogen", backup: ["ds41"] });
   assert.equal(storedModelSetting({ primary: "gpt6", backup: [] })?.primary, "ds41", "retired Codex aliases read as ds41");
   assert.equal(storedModelSetting({ primary: "sonnet55", backup: [] }), undefined, "anything else that is invalid stays invalid");
   assert.equal(storedModelSetting({ primary: "ds41", backup: "ds" }), undefined);
@@ -85,14 +82,11 @@ test("#988 Command Code is gone: a new ds is refused on save; a stored ds reads 
     "ag-carbon": "hydrogen",
     "ag-argon": "hydrogen",
     "ag-hydrogen": "hydrogen",
-    gemini4: "hydrogen",
   });
   assert.equal(MODEL_ALIASES.some(m => m.alias === "ds" || m.provider === "cmd-code"), false, "no alias reaches Command Code");
   assert.equal(MODEL_ALIASES.some(m => m.provider.startsWith("openai-codex")), false, "no alias reaches personal Codex subscriptions");
   assert.equal(MODEL_ALIASES.some(m => m.alias.startsWith("ag-") || m.provider === "magpie-gateway"), false, "no alias reaches Magpie");
-  assert.equal(MODEL_ALIASES.some(m => m.alias === "gemini4" || m.provider === "vercel-gateway"), false, "no alias reaches Vercel AI Gateway");
   assert.deepEqual(modelFromGroupRecord({ alias: "ds" }), { provider: "deepseek-official", id: "deepseek-flash", alias: "ds41", source: "group" }, "an old group file follows official DeepSeek");
-  assert.deepEqual(modelFromGroupRecord({ alias: "gemini4" }), { provider: "google-ai-studio", id: "gemini-4-hydrogen", alias: "hydrogen", source: "group" }, "an old gemini4 group file falls back to hydrogen");
   assert.deepEqual(modelFromGroupRecord({ alias: "nope" }), { source: "invalid", alias: "nope" });
 });
 
@@ -131,12 +125,12 @@ test("#960 D1: no row is the default; a save is audited with who, when, before a
   ]);
 });
 
-test("#988 D1: a row saved with retired ds or gemini4 reads as its replacement, and the next save's audit shows it so", async () => {
+test("#988 D1: a row saved with ds before the removal reads as ds41, and the next save's audit shows it so", async () => {
   const database = raw();
   const sql = nodeSql(database);
   const at = new Date(NOW).toISOString();
   database.prepare("INSERT INTO kv_state VALUES ('model_settings', 'default', ?, ?)").run(
-    JSON.stringify({ primary_alias: "gemini4", backup: ["ds", "ds41"], updated_at: at, updated_by: "password" }),
+    JSON.stringify({ primary_alias: "hydrogen", backup: ["ds", "ds41"], updated_at: at, updated_by: "password" }),
     at,
   );
   assert.deepEqual((await readModelSetting(sql) as any).setting, { primary: "hydrogen", backup: ["ds41"] });
@@ -149,9 +143,6 @@ test("#988 D1: a row saved with retired ds or gemini4 reads as its replacement, 
   database.prepare("INSERT INTO kv_state(namespace, key, value, updated_at) VALUES ('group_models', ?, 'ds', ?)").run(String(GROUP), new Date(NOW).toISOString());
   assert.deepEqual(await readGroupModel(sql, GROUP), { alias: "ds41", provider: "deepseek-official", id: "deepseek-flash" }, "a group row with ds");
   assert.deepEqual((await settings.listGroupChoices(sql)).map(g => [g.group, g.alias]), [[String(GROUP), "ds41"]], "the page shows the group on ds41");
-  database.prepare("UPDATE kv_state SET value = 'gemini4' WHERE namespace = 'group_models' AND key = ?").run(String(GROUP));
-  assert.deepEqual(await readGroupModel(sql, GROUP), { alias: "hydrogen", provider: "google-ai-studio", id: "gemini-4-hydrogen" }, "a group row with retired gemini4");
-  assert.deepEqual((await settings.listGroupChoices(sql)).map(g => [g.group, g.alias]), [[String(GROUP), "hydrogen"]], "the page shows the retired gemini4 group on hydrogen");
 });
 
 test("#960 D1: a stored value that fails validation is 'invalid'; callers run on the default and say so", async () => {
@@ -240,12 +231,6 @@ test("#960 group turns: no group row follows the setting (primary and backup cha
   faux.setResponses([fauxAssistantMessage(fauxText("好"))]);
   await ask("5");
   assert.deepEqual(used.splice(0), ["deepseek-official/deepseek-flash"], "#988: an entertainment model still named ds is official DeepSeek");
-
-  state = { ...state, entertainmentModels: { [String(GROUP)]: "gemini4" } };
-  await writeModelSetting(sql, { primary: "ds41", backup: [] }, "password", NOW);
-  faux.setResponses([fauxAssistantMessage(fauxText("好"))]);
-  await ask("6");
-  assert.deepEqual(used.splice(0), ["google-ai-studio/gemini-4-hydrogen"], "an entertainment model still named gemini4 falls back to hydrogen");
 });
 
 const GATEWAY_ON = { MODEL_VIA_AI_GATEWAY: "true", CF_AIG_TOKEN: "synthetic-aig-token", CF_AIG_ACCOUNT_ID: "acct", CF_AIG_GATEWAY_ID: "gw" };
@@ -311,13 +296,12 @@ test("#960 switch_model without a group row names the setting's model", async ()
   assert.match(out.content.map(b => (b as { text?: string }).text ?? "").join(""), /当前大脑模型：未设置（跟随后台默认 hydrogen）/);
 });
 
-test("#988 switch_model in a cloud group: retired aliases are rejected, a model this Worker cannot call is refused, the list shows what it can", async () => {
+test("#988 switch_model in a cloud group: ds is retired, a model this Worker cannot call is refused, the list shows what it can", async () => {
   const sql = db();
   const availability = () => modelAvailability({ DEEPSEEK_API_KEY: "k" });
   const sw = createAdminTools({ groupId: String(GROUP), userId: String(ADMIN), turnId: "82", role: "admin", direct: "", policy }, { sql, now: () => NOW, availability }).find(t => t.name === "switch_model")!;
   const say = async (params: Record<string, unknown>) => (await sw.execute("c", params)).content.map(b => (b as { text?: string }).text ?? "").join("");
   assert.match(await say({ model: "ds" }), /ds 已停用，请改用 ds41/);
-  assert.match(await say({ model: "gemini4" }), /gemini4 已停用，请改用 hydrogen/);
   assert.match(await say({ model: "hydrogen" }), /hydrogen 在这个环境调不了，群 Worker 缺 GEMINI_API_KEY，未修改。可用：ds41）/);
   assert.match(await say({ model: "ag-hydrogen" }), /ag-hydrogen 已停用，请改用 hydrogen/);
   assert.equal(await readGroupModel(sql, GROUP), undefined, "nothing written");
@@ -401,7 +385,6 @@ test("#960 POST /api/model-settings: validated, CSRF-checked, saved with an audi
   assert.equal(bad.status, 400);
   assert.equal((await call("POST", { primary: "ds41", backup: ["hydrogen"] })).status, 400);
   assert.equal((await call("POST", { primary: "ds", backup: [] })).status, 400, "#988: ds can no longer be saved");
-  assert.equal((await call("POST", { primary: "gemini4", backup: [] })).status, 400, "retired gemini4 can no longer be saved");
   assert.equal((await call("POST", { primary: "hydrogen", backup: ["ds41"] }, { origin: "https://evil.example" })).status, 403);
   assert.equal(database.prepare("SELECT count(*) AS n FROM review_audit WHERE domain = 'model_settings'").get()!.n, 0, "nothing saved yet");
   const ok = await call("POST", { primary: "hydrogen", backup: ["ds41"] });
@@ -450,25 +433,18 @@ test("#988 through the AI Gateway the group Worker needs no provider secret, exc
   assert.equal(JSON.stringify(await saved.json()).includes("synthetic-gemini-key"), false, "no value leaves");
 });
 
-test("Magpie & Vercel AI Gateway retired: stored ag-* and gemini4 read as hydrogen; without GEMINI_API_KEY the turn moves to the backup, with it Hydrogen answers through the gateway with the Worker's key", async () => {
+test("Magpie retired: stored ag-* read as hydrogen; without GEMINI_API_KEY the turn moves to the backup, with it Hydrogen answers through the gateway with the Worker's key", async () => {
   const { call } = await adminEnv();
   assert.equal((await call("POST", { primary: "ag-hydrogen", backup: ["ds41"] })).status, 400, "a retired alias cannot be saved");
-  assert.equal((await call("POST", { primary: "gemini4", backup: ["ds41"] })).status, 400, "retired gemini4 cannot be saved");
   assert.deepEqual(storedModelSetting({ primary: "ag-carbon", backup: ["ds41"] }), { primary: "hydrogen", backup: ["ds41"] });
-  assert.deepEqual(storedModelSetting({ primary: "gemini4", backup: ["ds41"] }), { primary: "hydrogen", backup: ["ds41"] });
 
   const database = raw();
   const sql = nodeSql(database);
   database.prepare("INSERT INTO kv_state(namespace, key, value, updated_at) VALUES ('model_settings', 'default', ?, ?) ON CONFLICT(namespace, key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at")
     .run(JSON.stringify({ primary_alias: "ag-carbon", backup: ["ds41"], updated_at: new Date(NOW).toISOString(), updated_by: "password" }), new Date(NOW).toISOString());
   assert.deepEqual(await effectiveModelSetting(sql), { primary: "hydrogen", backup: ["ds41"] }, "a stored default on ag-carbon");
-  database.prepare("UPDATE kv_state SET value = ? WHERE namespace = 'model_settings' AND key = 'default'")
-    .run(JSON.stringify({ primary_alias: "gemini4", backup: ["ds41"], updated_at: new Date(NOW).toISOString(), updated_by: "password" }));
-  assert.deepEqual(await effectiveModelSetting(sql), { primary: "hydrogen", backup: ["ds41"] }, "a stored default on gemini4");
   database.prepare("INSERT INTO kv_state(namespace, key, value, updated_at) VALUES ('group_models', ?, 'ag-argon', ?)").run(String(GROUP), new Date(NOW).toISOString());
   assert.deepEqual(await readGroupModel(sql, GROUP), { alias: "hydrogen", provider: "google-ai-studio", id: "gemini-4-hydrogen" }, "a group row on ag-argon");
-  database.prepare("UPDATE kv_state SET value = 'gemini4' WHERE namespace = 'group_models' AND key = ?").run(String(GROUP));
-  assert.deepEqual(await readGroupModel(sql, GROUP), { alias: "hydrogen", provider: "google-ai-studio", id: "gemini-4-hydrogen" }, "a group row on gemini4");
   const used: string[] = [];
   const logs: [string, Record<string, unknown>][] = [];
   const noKey = groupAgent(sql, used, () => ({ corrections: "", policy, entertainment: {} }), GATEWAY_ON, { secrets: { get: () => undefined }, log: (e, d) => logs.push([e, d]) });
@@ -522,7 +498,6 @@ test("#960 per group: the page sets a cloud group's model or sends it back to th
 
   assert.equal((await call("POST", { group: "20005", alias: "gpt6" })).status, 400, "only models the cloud can call");
   assert.equal((await call("POST", { group: "20005", alias: "ds" })).status, 400, "#988: not the retired alias");
-  assert.equal((await call("POST", { group: "20005", alias: "gemini4" })).status, 400, "not retired gemini4 either");
   assert.equal((await call("POST", { group: "30001", alias: "ds41" })).status, 400, "only cloud groups the database knows");
   const set = await (await call("POST", { group: "20005", alias: "ds41" })).json() as any;
   assert.deepEqual(set.groups.map((g: any) => [g.groupId, g.alias]), [[String(GROUP), "hydrogen"], ["20005", "ds41"]]);

@@ -86,7 +86,6 @@ test("#1734 custom cost: per-token rates without exponents, catalog-priced provi
   assert.equal(customCostHeader({ input: 1, output: 2, cacheRead: 0, cacheWrite: 0.5 }), '{"per_token_in":0.000001,"per_token_out":0.000002,"per_cache_write_token":0.0000005}');
   assert.equal(customCostHeader({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }), undefined);
   assert.equal(gatewayPricedByCatalog(GOOGLE_AI_STUDIO_PROVIDER), true, "newer than the gateway's price list");
-  assert.equal(gatewayPricedByCatalog("vercel-gateway"), false, "retired provider");
   assert.equal(gatewayPricedByCatalog(DEEPSEEK_OFFICIAL_PROVIDER), false, "built-in: the gateway prices it itself");
   assert.equal(gatewayPricedByCatalog("constructor"), false);
   const hydrogen = { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 };
@@ -101,7 +100,6 @@ test("#988 every catalog model goes through the gateway: deepseek built-in, Goog
   const config = resolveGateway(ON).config;
   assert.equal(gatewayBaseUrl(config, DEEPSEEK_OFFICIAL_PROVIDER), "https://gateway.ai.cloudflare.com/v1/acct0001/gw-test/deepseek");
   assert.equal(gatewayBaseUrl(config, GOOGLE_AI_STUDIO_PROVIDER), "https://gateway.ai.cloudflare.com/v1/acct0001/gw-test/google-ai-studio/v1beta");
-  assert.equal(gatewayBaseUrl(config, "vercel-gateway"), undefined, "Vercel AI Gateway has no path any more");
   assert.equal(gatewayBaseUrl(config, "magpie-gateway"), undefined, "Magpie has no path any more");
   assert.equal(gatewayBaseUrl(config, "cmd-code"), undefined, "Command Code has no path any more");
   assert.equal(gatewayBaseUrl(config, "constructor"), undefined, "only the table's own keys");

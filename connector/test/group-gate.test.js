@@ -39,7 +39,6 @@ test("managesGroup matches the group-manager rule", () => {
 
 test("a group model record resolves by alias, and an unknown alias is not the default", () => {
   assert.deepEqual(modelFromGroupRecord({ alias: "hydrogen" }), { provider: "google-ai-studio", id: "gemini-4-hydrogen", alias: "hydrogen", source: "group" });
-  assert.deepEqual(modelFromGroupRecord({ alias: "gemini4" }), { provider: "google-ai-studio", id: "gemini-4-hydrogen", alias: "hydrogen", source: "group" });
   assert.deepEqual(modelFromGroupRecord({ alias: "ds41" }), { provider: "deepseek-official", id: "deepseek-flash", alias: "ds41", source: "group" });
   assert.equal(modelFromGroupRecord(null).source, "unset");
   assert.deepEqual(selectedFromGroupRecord(null), GROUP_AGENT_DEFAULT);
