@@ -133,10 +133,10 @@ test("#874: current_model names the model of the attempt it runs in, with the bo
   const faux = createFauxCore({ models: [{ id: "scripted", contextWindow: 128_000 }] });
   faux.setResponses([
     fauxAssistantMessage(fauxToolCall("current_model", {}), { stopReason: "toolUse" }),
-    (context) => fauxAssistantMessage(fauxText(JSON.stringify(context.messages).includes("DeepSeek V4.1 Flash") ? "是 DeepSeek V4.1 Flash" : "不知道")),
+    (context) => fauxAssistantMessage(fauxText(JSON.stringify(context.messages).includes("Meta Muse Ember 1.1") ? "是 Meta Muse Ember 1.1" : "不知道")),
   ]);
   const agent = new GroupAgent({}, {}, { store: new MemoryGroupSessionStore(), streamFn: faux.streamSimple, secrets: { get: () => "synthetic-key" }, toolDeps: groupToolDeps({}) });
   const result = await agent.turn({ groupId: GROUP, turnId: "t1", question: "你现在是什么模型", userId: ASKER, at: "2026-10-18T04:00:00.000Z" });
-  assert.equal(result.text, "是 DeepSeek V4.1 Flash");
+  assert.equal(result.text, "是 Meta Muse Ember 1.1");
   assert.deepEqual(result.tools, ["current_model"]);
 });

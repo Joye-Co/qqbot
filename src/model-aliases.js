@@ -5,10 +5,10 @@
  * configured alias cannot be replaced by a second table.
  */
 
-/** Official DeepSeek (#960): the router's model for a group without a file. The group Worker uses the admin page's setting first. */
+/** Default model for a group without a file; the group Worker uses the admin page's setting first. */
 export const GROUP_AGENT_DEFAULT = Object.freeze({
-  provider: "deepseek-official",
-  id: "deepseek-flash",
+  provider: "meta-muse",
+  id: "muse-ember-1.1",
 });
 
 export const MODEL_ALIASES = Object.freeze([
@@ -16,6 +16,7 @@ export const MODEL_ALIASES = Object.freeze([
   Object.freeze({ alias: "sonnet55", provider: "anthropic-official", id: "claude-sonnet-5-5" }),
   Object.freeze({ alias: "haiku55", provider: "anthropic-official", id: "claude-haiku-5-5" }),
   Object.freeze({ alias: "hydrogen", provider: "google-ai-studio", id: "gemini-4-hydrogen" }),
+  Object.freeze({ alias: "ember", provider: "meta-muse", id: "muse-ember-1.1" }),
 ]);
 
 /** Legacy alias mapping applied only when reading stored values; new writes refuse retired aliases. */
@@ -43,7 +44,7 @@ export function storedAlias(alias) {
  */
 export function modelFromGroupRecord(record) {
   if (record == null) {
-    return { provider: GROUP_AGENT_DEFAULT.provider, id: GROUP_AGENT_DEFAULT.id, alias: "ds41", source: "unset" };
+    return { provider: GROUP_AGENT_DEFAULT.provider, id: GROUP_AGENT_DEFAULT.id, alias: "ember", source: "unset" };
   }
   if (typeof record !== "object" || typeof record.alias !== "string") return { source: "invalid" };
   const alias = storedAlias(record.alias);
