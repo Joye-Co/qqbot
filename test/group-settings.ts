@@ -102,7 +102,7 @@ test("#876 switch_model: an admin's switch is the next turn's model; Codex alias
   const sql = db();
   assert.equal(tool(turn({ userId: String(MANAGER), role: "manager" }), "switch_model", sql), undefined);
   const sw = tool(turn(), "switch_model", sql)!;
-  assert.match(text(await sw.execute("c1", {})), /当前大脑模型：未设置（跟随后台默认 ds41）/);
+  assert.match(text(await sw.execute("c1", {})), /当前大脑模型：未设置（跟随后台默认 ember）/);
   assert.match(text(await sw.execute("c2", { model: "gpt6" })), /gpt6 已停用，请改用 ds41/);
   assert.match(text(await sw.execute("c2b", { model: "nope" })), /云上群没有叫 nope 的模型/);
   assert.match(text(await sw.execute("c3", { model: "GEMINI4" })), /已切换为 gemini4/);

@@ -22,8 +22,8 @@ export const MAX_BACKUP_TIERS = 3;
 export interface ModelSetting { primary: string; backup: string[] }
 export interface ModelChoice { alias: string; provider: string; id: string }
 
-/** No row: official DeepSeek, nothing behind it. */
-export const DEFAULT_MODEL_SETTING: Readonly<ModelSetting> = Object.freeze({ primary: "ds41", backup: [] as string[] });
+/** No row: Meta Muse Ember 1.1 with official DeepSeek as backup. */
+export const DEFAULT_MODEL_SETTING: Readonly<ModelSetting> = Object.freeze({ primary: "ember", backup: ["ds41"] as string[] });
 
 const choice = (m: { alias: string; provider: string; id: string }): ModelChoice => ({ alias: m.alias, provider: m.provider, id: m.id });
 const same = (a: { provider: string; id: string }, b: { provider: string; id: string }) => a.provider === b.provider && a.id === b.id;
@@ -91,7 +91,7 @@ export function settingModels(setting: ModelSetting): { primary: BackupOption; b
 export function classifierModels(setting: ModelSetting): { primary: BackupOption; backup: BackupOption[] } {
   const { primary, backup } = settingModels(setting);
   const chain = [primary, ...backup].filter(m => REVIEWED.some(r => same(r, m)));
-  const official = settingModels(DEFAULT_MODEL_SETTING).primary;
+  const official = REVIEWED[0]!;
   return chain.length ? { primary: chain[0], backup: chain.slice(1) } : { primary: official, backup: [] };
 }
 
@@ -100,7 +100,7 @@ export interface StoredModelSetting { setting: ModelSetting; updatedAt: string |
 /** The row, or the default when there is none; "invalid" when the stored value fails storedModelSetting. Throws without the table. */
 export async function readModelSetting(sql: SqlDb): Promise<StoredModelSetting | "invalid"> {
   const row = await getKvEntry(sql, MODEL_SETTINGS_NAMESPACE, MODEL_SETTINGS_KEY);
-  if (!row) return { setting: { ...DEFAULT_MODEL_SETTING, backup: [] }, updatedAt: null, updatedBy: null, source: "default" };
+  if (!row) return { setting: { primary: DEFAULT_MODEL_SETTING.primary, backup: [...DEFAULT_MODEL_SETTING.backup] }, updatedAt: null, updatedBy: null, source: "default" };
   let parsed: { primary_alias?: unknown; primary?: unknown; backup?: unknown; updated_at?: unknown; updated_by?: unknown };
   try { parsed = JSON.parse(row.value); } catch { return "invalid"; }
   const setting = storedModelSetting({ primary: parsed?.primary_alias ?? parsed?.primary, backup: parsed?.backup });
@@ -121,7 +121,7 @@ export async function effectiveModelSetting(sql: SqlDb | undefined, log?: (event
       log?.("model_setting_unreadable", {});
     }
   }
-  return { ...DEFAULT_MODEL_SETTING, backup: [] };
+  return { primary: DEFAULT_MODEL_SETTING.primary, backup: [...DEFAULT_MODEL_SETTING.backup] };
 }
 
 /** One group's own model as the page sees it: an alias, or null when it follows the default. */
@@ -138,7 +138,7 @@ export const GROUP_DEFAULT_ALIAS = "default";
 /** Save and audit in one batch. `next` must already be valid. Returns the value it replaced. */
 export async function writeModelSetting(sql: SqlDb, next: ModelSetting, actor: string, now: number): Promise<ModelAuditRow> {
   const current = await readModelSetting(sql);
-  const before = current === "invalid" ? { ...DEFAULT_MODEL_SETTING, backup: [] } : current.setting;
+  const before = current === "invalid" ? { primary: DEFAULT_MODEL_SETTING.primary, backup: [...DEFAULT_MODEL_SETTING.backup] } : current.setting;
   const at = new Date(now).toISOString();
   await sql.batch([
     setKvJsonStmt(sql, MODEL_SETTINGS_NAMESPACE, MODEL_SETTINGS_KEY, {
@@ -180,6 +180,7 @@ export async function readModelAudit(sql: SqlDb, limit = 20): Promise<ModelAudit
 }
 
 const LABELS: Record<string, string> = {
+  ember: "Meta Muse Ember 1.1 · Meta AI",
   ds41: "DeepSeek V4.1 Flash · DeepSeek 官方",
   gemini4: "Gemini 4 Argon · Vercel AI Gateway",
   hydrogen: "Gemini 4 Hydrogen · Google AI Studio",

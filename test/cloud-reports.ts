@@ -595,7 +595,7 @@ test("#944 the group Worker's model call ends at its time limit as a retryable t
     if (options?.signal) signals.push(options.signal);
     return { [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => {}) }), result: () => new Promise(() => {}) };
   }) as any;
-  const keys = { DEEPSEEK_API_KEY: "k", VERCEL_AI_GATEWAY_KEY: "k" } as any;
+  const keys = { DEEPSEEK_API_KEY: "k", VERCEL_AI_GATEWAY_KEY: "k", GEMINI_API_KEY: "k", META_API_KEY: "k" } as any;
   const began = Date.now();
   const error = await groupReviewModel(keys, undefined, undefined, hang).generate("s", "u", 50).then(() => undefined, e => e);
   assert.ok(Date.now() - began < 5_000, "returns at the limit");

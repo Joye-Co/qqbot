@@ -26,6 +26,7 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { geminiStream } from "../google-ai-studio-stream.js";
+import { museStream } from "../meta-muse-stream.js";
 import type { Model } from "@earendil-works/pi-ai";
 import { resolveGateway, type GatewayEnv } from "./gateway.js";
 import { modelAvailability } from "./model-availability.js";
@@ -102,6 +103,7 @@ export interface GroupAgentEnv extends GatewayEnv, AlertEnv, ContentAnnounceEnv,
   VERCEL_AI_GATEWAY_KEY?: string;
   /** Google AI Studio key: sent on each request, also through the AI Gateway (catalog keyOnRequest). */
   GEMINI_API_KEY?: string;
+  META_API_KEY?: string;
   /** The bot's dashboard.publicSiteUrl: links in report and interview replies (#874). */
   REPORT_SITE_URL?: string;
   /** #1157: "on" puts the asker's own profile into each turn (src/profiles/facts.ts profilesOn). */
@@ -172,9 +174,10 @@ export function envSecrets(env: GroupAgentEnv): GroupSecrets {
   };
 }
 
-/** openai-completions and Google AI Studio's native API. Codex's responses API is not wired here. */
+/** openai-completions, openai-responses (Meta Muse), and Google AI Studio's native API. */
 export const defaultStream: StreamFn = (model, context, options) => {
   if (model.api === "google-generative-ai") return geminiStream(model as Model<"google-generative-ai">, context, options);
+  if (model.api === "openai-responses") return museStream(model as Model<"openai-responses">, context, options);
   if (model.api !== "openai-completions") throw new Error("unsupported api");
   return streamSimple(model as Model<"openai-completions">, context, options);
 };

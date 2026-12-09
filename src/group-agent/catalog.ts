@@ -7,10 +7,12 @@ import { DEEPSEEK_OFFICIAL_PROVIDER, DEEPSEEK_V41_MODEL } from "../deepseek-offi
 import { estimateTextTokens } from "../token-estimate.js";
 import { GEMINI4_HYDROGEN_LIMITS, GEMINI4_HYDROGEN_MODEL, GOOGLE_AI_STUDIO_BASE_URL, GOOGLE_AI_STUDIO_PROVIDER } from "../google-ai-studio.js";
 import { VERCEL_GATEWAY_PROVIDER, GEMINI4_ARGON_MODEL } from "../vercel-gateway.js";
+import { META_MUSE_BASE_URL, META_MUSE_PROVIDER, MUSE_EMBER_LIMITS, MUSE_EMBER_MODEL, MUSE_THINKING_LEVEL_MAP } from "../meta-muse.js";
+import { GROUP_AGENT_DEFAULT } from "../model-aliases.js";
 import type { Model } from "@earendil-works/pi-ai";
 
-export type GroupSecretName = "DEEPSEEK_API_KEY" | "VERCEL_AI_GATEWAY_KEY" | "GEMINI_API_KEY";
-export type CatalogApi = "openai-completions" | "google-generative-ai";
+export type GroupSecretName = "DEEPSEEK_API_KEY" | "VERCEL_AI_GATEWAY_KEY" | "GEMINI_API_KEY" | "META_API_KEY";
+export type CatalogApi = "openai-completions" | "google-generative-ai" | "openai-responses";
 
 export interface CatalogModel {
   provider: string;
@@ -85,6 +87,18 @@ export const GROUP_API_MODELS: readonly CatalogModel[] = [
     cost: { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0 },
     firstProgressMs: 45_000,
   },
+  {
+    provider: META_MUSE_PROVIDER,
+    id: MUSE_EMBER_MODEL,
+    name: "Meta Muse Ember 1.1",
+    input: ["text", "image"],
+    ...MUSE_EMBER_LIMITS,
+    secret: "META_API_KEY",
+    baseUrl: META_MUSE_BASE_URL,
+    api: "openai-responses",
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    firstProgressMs: 45_000,
+  },
 ];
 
 export interface PlanSkip {
@@ -107,6 +121,7 @@ export function groupThinkingLevel(model: { id: string; provider?: string }): "l
   if (model.provider === "anthropic-official") return "low";
   if (model.provider === GOOGLE_AI_STUDIO_PROVIDER) return "low";
   if (model.provider === VERCEL_GATEWAY_PROVIDER) return "medium";
+  if (model.provider === META_MUSE_PROVIDER) return "low";
   return undefined;
 }
 
@@ -123,6 +138,9 @@ export function toAgentModel(model: CatalogModel, baseUrl: string = model.baseUr
     contextWindow: model.contextWindow,
     maxTokens: model.maxTokens,
   };
+  if (model.api === "openai-responses") {
+    return { ...base, thinkingLevelMap: MUSE_THINKING_LEVEL_MAP } as Model<"openai-responses">;
+  }
   if (model.api !== "openai-completions") return base;
   return {
     ...base,
@@ -165,7 +183,7 @@ export function planGroupModels(input: {
       }
     }
   }
-  if (useDefault) primary ??= lookup(catalog, { provider: DEEPSEEK_OFFICIAL_PROVIDER, id: DEEPSEEK_V41_MODEL }) ?? catalog[0];
+  if (useDefault) primary ??= lookup(catalog, GROUP_AGENT_DEFAULT) ?? catalog[0];
   let chain: BackupOption[] = [];
   try {
     chain = input.backup === undefined ? backupChain({}) : Array.isArray(input.backup) && input.backup.length === 0 ? [] : reviewedChain(input.backup);

@@ -102,12 +102,11 @@ test("the API plan is the reviewed backup chain, and Codex is not an attempt", (
     { provider: VERCEL_GATEWAY_PROVIDER, id: GEMINI4_ARGON_MODEL },
     ...backupChain({ brain: { backup } }),
   ]);
-  // #960: with nothing selected the API default is official DeepSeek, and a chain that repeats it adds nothing.
-  assert.deepEqual(planGroupModels({ text: "hi", images: 0, backup }).attempts.map(model => model.provider), [DEEPSEEK_OFFICIAL_PROVIDER]);
+  assert.deepEqual(planGroupModels({ text: "hi", images: 0, backup }).attempts.map(model => model.provider), ["meta-muse", DEEPSEEK_OFFICIAL_PROVIDER]);
   const dropped = planGroupModels({ text: "hi", images: 0, selected: { provider: "openai-codex", id: "gpt-6-astra" }, backup });
   assert.equal(dropped.attempts.some(model => model.provider.includes("codex")), false);
   assert.equal(dropped.skipped[0]?.reason, "codex_not_retained");
-  assert.equal(dropped.attempts[0]?.provider, DEEPSEEK_OFFICIAL_PROVIDER);
+  assert.equal(dropped.attempts[0]?.provider, "meta-muse");
   const tiny = { ...GROUP_API_MODELS[0]!, input: ["text"] as ("text" | "image")[], contextWindow: 10 };
   assert.equal(planGroupModels({ text: "hi", images: 1 }, [tiny]).skipped.some(skip => skip.reason === "image_unsupported"), true);
   assert.equal(planGroupModels({ text: "字".repeat(8), images: 0 }, [tiny]).skipped.some(skip => skip.reason === "context_too_large"), true);
@@ -183,16 +182,16 @@ test("a scripted turn keeps the model, the backup path, and the tool sequence", 
 
 test("a missing primary secret falls through once, and Codex is never requested", async () => {
   const store = new MemoryGroupSessionStore();
-  const key = secrets(name => name === "DEEPSEEK_API_KEY");
-  const faux = scripted([fauxAssistantMessage(fauxText("official"))]);
+  const key = secrets(name => name === "META_API_KEY");
+  const faux = scripted([fauxAssistantMessage(fauxText("ember"))]);
   const result = await runGroupTurn({
     groupId: "7", turnId: "t9", question: "hi", at: "2026-10-15T02:00:00.000Z",
     selected: { provider: "openai-codex-personalplus", id: "gpt-6-astra" },
   }, { store, secrets: key, tools: [corpus], streamFn: faux.streamSimple });
-  assert.equal(result.text, "official");
-  assert.equal(result.fallback, false, "a Codex selection runs the API default, official DeepSeek (#960)");
-  assert.deepEqual(result.attempts, [{ provider: DEEPSEEK_OFFICIAL_PROVIDER, id: DEEPSEEK_V41_MODEL, called: true }]);
-  assert.deepEqual(key.seen, ["DEEPSEEK_API_KEY"]);
+  assert.equal(result.text, "ember");
+  assert.equal(result.fallback, false, "a Codex selection runs the API default");
+  assert.deepEqual(result.attempts, [{ provider: "meta-muse", id: "muse-ember-1.1", called: true }]);
+  assert.deepEqual(key.seen, ["META_API_KEY"]);
   assert.equal(JSON.stringify(result).includes(SECRET), false);
 
   const cmdKey = secrets(name => name === "DEEPSEEK_API_KEY");

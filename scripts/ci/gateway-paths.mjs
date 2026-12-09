@@ -91,6 +91,7 @@ export const GATEWAY_PATHS = [
   'src/weekly-picks/draft.ts',
   'src/vercel-gateway.ts',
   'src/google-ai-studio.ts',
+  'src/meta-muse.ts',
   'dashboard-ui/index.html',
   'dashboard-ui/site-images.ts',
   'group-agent/wrangler.example.jsonc',

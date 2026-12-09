@@ -61,7 +61,7 @@ function webSurface(env) {
 
 async function state(sql, env, list) {
   const stored = await readModelSetting(sql);
-  const valid = stored === "invalid" ? { setting: { ...DEFAULT_MODEL_SETTING, backup: [] }, updatedAt: null, updatedBy: null, source: "invalid" } : stored;
+  const valid = stored === "invalid" ? { setting: { primary: DEFAULT_MODEL_SETTING.primary, backup: [...DEFAULT_MODEL_SETTING.backup] }, updatedAt: null, updatedBy: null, source: "invalid" } : stored;
   const models = settingModels(valid.setting);
   const groups = (await listGroupChoices(sql)).map((g) => ({ groupId: g.group, alias: g.alias, switchedAt: g.switchedAt }));
   const choices = modelChoices();

@@ -1,5 +1,6 @@
 import type { SqlDb, SqlValue } from '../db/sql.js';
 import { getKvEntry } from '../db/kv-state.js';
+import { DEFAULT_MODEL_SETTING } from '../model-settings.js';
 import { aggregate, compareCount, compareRate, countOf, rate, type CountCompare } from './aggregate.js';
 import { indexedParams, type Bounds } from './range.js';
 import type { MetricSection } from './section.js';
@@ -11,7 +12,7 @@ import type { MetricSection } from './section.js';
  */
 
 /** Same primary as DEFAULT_MODEL_SETTING when `model_settings` has no row. */
-const DEFAULT_PRIMARY = 'ds41';
+const DEFAULT_PRIMARY = DEFAULT_MODEL_SETTING.primary;
 const AUDIT_LIMIT = 50;
 
 const USAGE = `SELECT provider, model,
@@ -167,7 +168,7 @@ export const modelSection: MetricSection = {
       }),
       setting: source === 'row'
         ? { primary, backup, updatedAt, source: 'row' as const }
-        : { primary: DEFAULT_PRIMARY, backup: [] as string[], updatedAt: null, source: 'default' as const },
+        : { primary: DEFAULT_PRIMARY, backup: [...DEFAULT_MODEL_SETTING.backup], updatedAt: null, source: 'default' as const },
       changes: { ...compareCount(countOf(changesCurrent.n), countOf(changesPrevious.n)), items },
     };
   },

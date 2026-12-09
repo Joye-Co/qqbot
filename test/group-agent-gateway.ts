@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { createFauxCore, fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
 import { DEEPSEEK_OFFICIAL_PROVIDER } from "../src/deepseek-official.js";
 import { GOOGLE_AI_STUDIO_PROVIDER, GEMINI4_HYDROGEN_MODEL } from "../src/google-ai-studio.js";
+import { META_MUSE_PROVIDER } from "../src/meta-muse.js";
 import { GEMINI4_ARGON_MODEL, VERCEL_GATEWAY_PROVIDER } from "../src/vercel-gateway.js";
 import { GROUP_API_MODELS, toAgentModel } from "../src/group-agent/catalog.js";
 import { geminiStream } from "../src/google-ai-studio-stream.js";
@@ -106,7 +107,8 @@ test("#988 every catalog model goes through the gateway: deepseek built-in, verc
   assert.equal(VERCEL_CUSTOM_SLUG, "vercel");
   assert.equal(gatewayBaseUrl(config, "cmd-code"), undefined, "Command Code has no path any more");
   assert.equal(gatewayBaseUrl(config, "constructor"), undefined, "only the table's own keys");
-  for (const model of GROUP_API_MODELS) assert.ok(gatewayBaseUrl(config, model.provider), model.provider);
+  assert.equal(gatewayBaseUrl(config, META_MUSE_PROVIDER), undefined, "Meta Muse is direct-only (CF AI Gateway retired)");
+  for (const model of GROUP_API_MODELS.filter(m => m.provider !== META_MUSE_PROVIDER)) assert.ok(gatewayBaseUrl(config, model.provider), model.provider);
   const { seen } = await turn(ON, [fauxAssistantMessage(fauxText("d"))], { selected: { provider: DEEPSEEK_OFFICIAL_PROVIDER, id: "deepseek-flash" } }, { get: () => undefined });
   assert.equal(seen[0].baseUrl, "https://gateway.ai.cloudflare.com/v1/acct0001/gw-test/deepseek");
   assert.equal(seen[0].headers!["cf-aig-authorization"], `Bearer ${TOKEN}`);

@@ -27,6 +27,7 @@ import { imageStatusNote, imageTrace, readTurnImages, turnImageRefs, unreadImage
 import { abortedByDeadline, groupToolBudget, settleToolLimitAnswer, type FinalizeReason, type GroupToolBudget } from "./tool-budget.js";
 import { AttemptClock, localDay, type TracedAttempt } from "../observability/llm-trace.js";
 import type { TraceSink } from "../observability/exporter.js";
+import { META_MUSE_PROVIDER } from "../meta-muse.js";
 
 /** The bot's group prompt with nothing copied yet (src/group-agent/prompt.ts): persona, entertainment off. */
 export const GROUP_SYSTEM_PROMPT = groupSystemPrompt(undefined, "0", undefined);
@@ -562,8 +563,8 @@ export type RawReasoning = "low" | "medium" | "high" | "xhigh";
 
 function rawReasoningFor(model: { provider: string; id: string }, requested: RawReasoning | undefined): RawReasoning | undefined {
   if (!requested) return undefined;
-  // Gemini 4 Hydrogen takes every level up to xhigh (google-ai-studio.ts geminiThinkingLevel).
-  if (model.provider === "google-ai-studio") return requested;
+  // Gemini 4 Hydrogen and Meta Muse Ember take every level up to xhigh.
+  if (model.provider === "google-ai-studio" || model.provider === META_MUSE_PROVIDER) return requested;
   if (model.provider === "vercel-gateway") return requested === "xhigh" ? "high" : requested;
   return undefined;
 }
