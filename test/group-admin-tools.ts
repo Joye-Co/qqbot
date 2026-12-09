@@ -12,6 +12,7 @@ import { groupToolDeps } from "../src/group-agent/host-tools.js";
 import { createAdminTools, groupNotes, groupRoleFor, publicKnowledgeEnabled, type AdminTurn } from "../src/group-agent/admin-tools.js";
 import type { PromptState } from "../src/group-agent/prompt.js";
 import type { RouterNamespace } from "../src/group-agent/deliver.js";
+import { CloudDocumentStore } from "../src/group-agent/documents.js";
 
 const GROUP = 20002, OTHER = 20003, ADMIN = 10001, MANAGER = 30003, MEMBER = 40004;
 const policy = { admins: [ADMIN], groups: [GROUP, OTHER], groupAdmins: { [String(GROUP)]: [MANAGER] } };
@@ -114,6 +115,37 @@ test("#875 save_to_corpus: an admin's direct request is saved once in D1 as the 
     .bind(`${GROUP}/notes/`, `${GROUP}/notes0`).all<{ detail: string }>()).map((r) => r.detail).join("\n");
   assert.match(plan, /SEARCH kv_state USING INDEX sqlite_autoindex_kv_state_1 \(namespace=\? AND key>\? AND key<\?\)/, plan);
   assert.doesNotMatch(plan, /\bSCAN\b/, plan);
+});
+
+test("#54 save_to_corpus through /turn with documents on: the prepared turn's admin lists survive the ordinary-turn copy", async () => {
+  const sql = db();
+  const uploads = new DatabaseSync(":memory:");
+  uploads.exec(fs.readFileSync("gateway/migrations/0029_cloud_document_uploads.sql", "utf8"));
+  const faux = createFauxCore({ models: [{ id: "scripted", contextWindow: 128_000 }] });
+  const lastTool = (context: { messages: unknown[] }) => (context.messages as { role: string; content?: { text?: string }[] }[]).filter(m => m.role === "toolResult").at(-1)?.content?.[0]?.text ?? "";
+  faux.setResponses([
+    fauxAssistantMessage(fauxToolCall("save_to_corpus", { text: "例会改到周六 20:00" }), { stopReason: "toolUse" }),
+    (context) => fauxAssistantMessage(fauxText(lastTool(context))),
+  ]);
+  const pending: Promise<unknown>[] = [];
+  const sent: string[] = [];
+  const agent = new GroupAgent({ waitUntil: p => { pending.push(p); } }, {}, {
+    store: new D1GroupSessionStore(sql),
+    streamFn: (model, context, options) => faux.streamSimple(model, context, options),
+    secrets: { get: () => "synthetic-key" },
+    toolDeps: { ...groupToolDeps({}), sql, router: router() },
+    promptState: async () => state,
+    documents: { store: new CloudDocumentStore(nodeSql(uploads)), act: async () => ({ code: "OK" }), parsePdf: async () => [] },
+    deliver: async message => { sent.push(message.text); return "sent"; },
+  });
+  const res = await agent.fetch(new Request("https://group-agent/turn", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ groupId: String(GROUP), turnId: "81", question: "收录：例会改到周六 20:00", userId: String(ADMIN), at: "2026-10-19T00:00:00.000Z" }),
+  }));
+  assert.equal(res.status, 202);
+  await Promise.all(pending);
+  assert.deepEqual(sent, [`已收录到群 ${GROUP} 的独立学习库；仅作为资料，不改变全局行为规则。`]);
+  assert.deepEqual((await groupNotes(sql, GROUP)).map(note => note.text), ["例会改到周六 20:00"]);
 });
 
 test("#875 set_public_knowledge: on by default, switched only by a direct request, read back from D1", async () => {

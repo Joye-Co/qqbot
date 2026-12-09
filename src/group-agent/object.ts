@@ -179,6 +179,8 @@ export const defaultStream: StreamFn = (model, context, options) => {
   return streamSimple(model as Model<"openai-completions">, context, options);
 };
 
+const turnKey = (input: Pick<GroupTurnInput, "groupId" | "turnId">) => `${input.groupId}:${input.turnId}`;
+
 function publicResult(result: GroupTurnResult | Omit<GroupTurnResult, "duplicate">) {
   return {
     text: result.text,
@@ -210,8 +212,9 @@ export class GroupAgent {
   private readonly ingestor: GroupIngest;
   private readonly promptState?: () => Promise<PromptState | undefined>;
   private readonly settingsSql?: SqlDb;
-  /** The prompt state read once for a prepared turn: its role, prompt and management tools agree. */
-  private readonly turnState = new WeakMap<GroupTurnInput, PromptState | undefined>();
+  /** The prompt state read once for a prepared turn: its role, prompt and management tools agree. Keyed by
+   *  `groupId:turnId`, not the input object: the turn is shallow-copied after prepare (upload status, quoted images, #54). */
+  private readonly turnState = new Map<string, PromptState | undefined>();
   /** Per-turn staged HTML->PNG cards rendered by `render_card_image`, keyed by `<groupId>:<turnId>`. */
   private readonly turnCards = new Map<string, StagedCardImage[]>();
   private acceptChain: Promise<void> = Promise.resolve();
@@ -321,7 +324,7 @@ export class GroupAgent {
     if (!this.recentImages && messageImages) {
       // Share the same group_message_images table with zero double writes (#1772).
     }
-    const stateFor = async (input: GroupTurnInput) => this.turnState.has(input) ? this.turnState.get(input) : promptState?.();
+    const stateFor = async (input: GroupTurnInput) => this.turnState.has(turnKey(input)) ? this.turnState.get(turnKey(input)) : promptState?.();
     // #870: the same announcer as the queue consumer (worker.ts), so the tool and deployments share one D1 ledger and lease.
     const content = toolDeps.sql ? {
       announcer: toolDeps.router ? new CloudAnnouncer({ sql: toolDeps.sql, target: announceTarget(env), send: routerGroupSend(toolDeps.router), log }) : undefined,
@@ -353,10 +356,10 @@ export class GroupAgent {
           ...createGroupTools({ ...toolTurn(input), stagedCards: this.turnCards.get(`${input.groupId}:${input.turnId}`) }, toolDeps),
           ...createAdminTools({
             groupId: input.groupId, userId: input.userId, turnId: input.turnId, role: input.role ?? "member", direct: input.question,
-            policy: this.turnState.get(input)?.policy ?? { admins: [], groups: [] },
-            entertainment: this.turnState.get(input)?.entertainment[input.groupId] === true,
-            entertainmentModels: this.turnState.get(input)?.entertainmentModels,
-            refusal: this.turnState.get(input)?.refusal,
+            policy: this.turnState.get(turnKey(input))?.policy ?? { admins: [], groups: [] },
+            entertainment: this.turnState.get(turnKey(input))?.entertainment[input.groupId] === true,
+            entertainmentModels: this.turnState.get(turnKey(input))?.entertainmentModels,
+            refusal: this.turnState.get(turnKey(input))?.refusal,
           }, {
             ...adminDeps,
             compactContext: () => this.compactContext(input.groupId, text => this.notify(input, "reset_context", text)),
@@ -406,7 +409,7 @@ export class GroupAgent {
     const { imageMessageIds: _fromRouter, imageSources: _sources, uploadStatus: _status, ...fromRouter } = input;
     const prepared = { ...fromRouter, role: groupRoleFor(state?.policy, input.groupId, input.userId), ...(selected ? { selected } : {}), ...(defaults.backup ? { backup: defaults.backup } : {}),
       ...(recent.files.length ? { imageFiles: recent.files, images: recent.files.length, imageMessageIds: recent.files.map(() => recent.messageId ?? ""), imageSources: recent.files.map(() => "recent" as const) } : own) };
-    this.turnState.set(prepared, state);
+    this.turnState.set(turnKey(prepared), state);
     return prepared;
   }
 
@@ -736,7 +739,7 @@ export class GroupAgent {
           }
           // #878: only an answer QQ confirmed counts toward three refusals; an uncertain one never penalizes.
           if (delivery === "sent" && input.userId && this.settingsSql && isFinalRefusal(result.text)) {
-            const state = this.turnState.get(input) ?? await this.promptState?.().catch(() => undefined);
+            const state = this.turnState.get(turnKey(input)) ?? await this.promptState?.().catch(() => undefined);
             await recordRefusal(this.settingsSql, state?.refusal ?? NO_REFUSAL, Number(input.groupId), Number(input.userId), input.turnId, this.deps.now?.() ?? Date.now())
               .then(counted => { if (counted) this.deps.log?.("group_refusal_counted", {}); }, () => this.deps.log?.("group_refusal_count_failed", {}));
           }
@@ -759,6 +762,7 @@ export class GroupAgent {
         await finish({ ...empty, failure: budget.current() ? "service" : slot.halted ?? "deadline" });
       } finally {
         this.turnCards.delete(`${input.groupId}:${input.turnId}`);
+        this.turnState.delete(turnKey(input));
         budget.close();
       }
     })();
@@ -952,7 +956,11 @@ export class GroupAgent {
 
   /** Await the full turn. Tests and in-process callers use this; the router uses fetch. */
   async turn(input: GroupTurnInput): Promise<GroupTurnResult> {
-    return runGroupTurn(await this.prepare(input), this.deps);
+    try {
+      return await runGroupTurn(await this.prepare(input), this.deps);
+    } finally {
+      this.turnState.delete(turnKey(input));
+    }
   }
 
   async fetch(request: Request): Promise<Response> {
