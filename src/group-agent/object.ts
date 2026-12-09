@@ -158,6 +158,7 @@ interface TurnOutcome {
   document?: boolean;
   /** #1463: `delivery_<code>` when the answer was generated but not confirmed sent; the turn's status stays ok. */
   deliveryFailure?: string;
+  deliveryInfo?: DeliveryResult;
   error?: string;
   cards?: StagedCardImage[];
 }
@@ -585,6 +586,9 @@ export class GroupAgent {
         started, ms, status, notice: outcome.notice, document: outcome.document === true, stopped: outcome.result?.finalize ?? outcome.result?.stopped,
         skipped: outcome.result?.skipped, noAnswer: isNoAnswer({ status, answer: patch.answer }), error: outcome.error, zone: this.deps.zone,
         ...(outcome.cards?.length ? { cards: outcome.cards } : {}),
+        ...(outcome.deliveryInfo?.mode ? { deliveryMode: outcome.deliveryInfo.mode } : {}),
+        ...(outcome.deliveryInfo?.fallback ? { deliveryFallback: true } : {}),
+        ...(outcome.deliveryInfo?.forwardCode ? { forwardCode: outcome.deliveryInfo.forwardCode } : {}),
       })).catch(() => this.deps.log?.("trace_export_failed", { stage: "build", kind: GROUP_TURN_KIND }));
     }
     if (!logger) return;
@@ -594,6 +598,9 @@ export class GroupAgent {
         status,
         ...(patch.failure || outcome.deliveryFailure ? { failure: patch.failure ?? outcome.deliveryFailure } : {}), ...((outcome.result?.finalize ?? outcome.result?.stopped) ? { stopped: outcome.result?.finalize ?? outcome.result?.stopped } : {}),
         ...(outcome.notice ? { notice: outcome.notice } : {}), ...(patch.delivery ? { delivery: patch.delivery } : {}),
+        ...(outcome.deliveryInfo?.mode ? { deliveryMode: outcome.deliveryInfo.mode } : {}),
+        ...(outcome.deliveryInfo?.fallback ? { deliveryFallback: true } : {}),
+        ...(outcome.deliveryInfo?.forwardCode ? { forwardCode: outcome.deliveryInfo.forwardCode } : {}),
         provider: patch.provider, model: patch.model, fallback: patch.fallback, attempts: trace.attempts, skipped: outcome.result?.skipped ?? [], tools: [...patch.tools],
         ...(trace.toolFailures?.length ? { toolFailures: trace.toolFailures } : {}), ...(trace.images ? { images: trace.images } : {}), ...(trace.profile ? { profile: trace.profile } : {}), ...(isNoAnswer({ status, answer: patch.answer }) ? { noAnswer: true } : {}), question: input.question, ...(trace.prompt !== undefined ? { prompt: trace.prompt } : {}),
         ...(trace.system !== undefined ? { system: await systemTrace(trace.system) } : {}), ...(outcome.error ? { error: outcome.error } : {}),
@@ -710,12 +717,21 @@ export class GroupAgent {
           const displayed = result.fallback ? `${effectiveText}\n\n${fallbackFootnote(publicName({ provider: result.provider, id: result.model }) ?? "模型")}` : effectiveText;
           const sentIds: string[] = [];
           const box: { info?: DeliveryResult } = {};
-          // #1669: a capped turn stays one quoted reply. A merged forward drops the quote, which is how a
-          // long excerpt or a later chunk reached the group with nobody named on it.
-          const askedForward = explicitForward(input.question);
-          const forward = (result.finalize === "budget" || result.finalize === "time") && askedForward !== true ? false : askedForward;
+          // Short capped fallbacks stay quoted by length; long answers always honor the forward threshold.
+          const forward = explicitForward(input.question);
           delivery = await this.deliver({ groupId: input.groupId, replyTo: input.turnId, text: displayed, ...(cardImages ? { images: cardImages } : {}), forward, onMessage: id => sentIds.push(id), onResult: r => { box.info = r; } }).catch(() => { box.info = { delivery: "uncertain", code: "ERROR", attempts: 0, fallback: false }; return "uncertain" as const; });
-          this.deps.log?.("group_delivery", { delivery, ...(box.info ? { code: box.info.code, attempts: box.info.attempts, ...(box.info.fallback ? { fallback: true } : {}) } : {}) });
+          told.deliveryInfo = box.info;
+          this.deps.log?.("group_delivery", {
+            turnId: input.turnId,
+            delivery,
+            ...(box.info ? {
+              code: box.info.code,
+              attempts: box.info.attempts,
+              ...(box.info.mode ? { mode: box.info.mode } : {}),
+              ...(box.info.fallback ? { fallback: true } : {}),
+              ...(box.info.forwardCode ? { forwardCode: box.info.forwardCode } : {}),
+            } : {}),
+          });
           if (delivery !== "sent") told.deliveryFailure = deliveryFailure(box.info?.code);
           await this.recordAnswerIds(input, sentIds);
           if (input.userId && (delivery === "sent" || delivery === "uncertain")) {

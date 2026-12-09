@@ -132,7 +132,7 @@ test("a model that only calls tools is cut at the tool cap and still answers", a
   assert.equal(sent[0]!.text.includes("结果"), false);
   assert.equal(sent[0]!.text.includes(LEAD), false);
   assert.equal(sent[0]!.replyTo, "1");
-  assert.equal(sent[0]!.forward, false);
+  assert.equal(sent[0]!.forward, undefined);
   assert.equal(search.executions(), TOOL_CAP);
   assert.equal(sent.length, 1);
   assert.equal((await store.find(GROUP, "1"))?.failure, undefined);
@@ -477,7 +477,7 @@ function firstSent(sent: { action: string; params: { message: { type: string; da
 }
 
 test("#1669 the message after the hard cap quotes the asker and is not the raw lookup", async () => {
-  const sent: { action: string; params: { message: { type: string; data: { id?: string; text?: string } }[] } }[] = [];
+  const sent: { action: string; params: { message: { type: string; data: { id?: string; text?: string; content?: { type: string; data: { text?: string } }[] } }[] } }[] = [];
   const ns = {
     idFromName: (name: string) => name,
     get: () => ({
@@ -516,7 +516,7 @@ test("#1669 the message after the hard cap quotes the asker and is not the raw l
 });
 
 test("#1669 a dangling supplement is not sent on its own, and a real reply absorbs a later one", async () => {
-  const sent: { action: string; params: { message: { type: string; data: { id?: string; text?: string } }[] } }[] = [];
+  const sent: { action: string; params: { message: { type: string; data: { id?: string; text?: string; content?: { type: string; data: { text?: string } }[] } }[] } }[] = [];
   const ns = {
     idFromName: (name: string) => name,
     get: () => ({
@@ -532,7 +532,7 @@ test("#1669 a dangling supplement is not sent on its own, and a real reply absor
     name: "web_search", description: "Search.", parameters: Type.Object({ query: Type.String() }), effect: "external_read",
     async execute() { return { content: [{ type: "text", text: RAW_LOOKUP }] }; },
   };
-  const ask = async (turnId: string, responses: ReturnType<typeof fauxAssistantMessage>[]) => {
+  const askRaw = async (turnId: string, responses: ReturnType<typeof fauxAssistantMessage>[]) => {
     sent.length = 0;
     const faux = createFauxCore({ models: [{ id: "scripted", contextWindow: 128_000 }] });
     faux.setResponses(responses);
@@ -546,6 +546,9 @@ test("#1669 a dangling supplement is not sent on its own, and a real reply absor
     }));
     assert.equal(res.status, 202);
     await settle();
+  };
+  const ask = async (turnId: string, responses: ReturnType<typeof fauxAssistantMessage>[]) => {
+    await askRaw(turnId, responses);
     return firstSent(sent);
   };
   const fragment = await ask("81", [...toolUses(TOOL_CAP + 1), fauxAssistantMessage(fauxText("刚才那部分具体数据都来自一篇实验文章。"))]);
@@ -566,8 +569,9 @@ test("#1669 a dangling supplement is not sent on its own, and a real reply absor
 
   const long = "周五 20:00 开会，地点在二楼。".repeat(20);
   assert.ok([...long].length > 200);
-  const quoted = await ask("83", [...toolUses(TOOL_CAP + 1), fauxAssistantMessage(fauxText(long))]);
-  assert.equal(quoted.replyTo, "83");
-  assert.equal(quoted.text, long);
-  assert.equal(sent[0]!.action, "send_group_msg");
+  await askRaw("83", [...toolUses(TOOL_CAP + 1), fauxAssistantMessage(fauxText(long))]);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.action, "send_group_forward_msg");
+  const forwarded = sent[0]!.params.message.map(node => node.data.content?.[0]?.data.text ?? "").join("");
+  assert.equal(forwarded, long);
 });

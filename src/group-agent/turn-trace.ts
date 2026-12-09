@@ -35,6 +35,9 @@ export interface TurnFacts {
   error?: string;
   zone?: string;
   cards?: readonly StagedCardImage[];
+  deliveryMode?: string;
+  deliveryFallback?: boolean;
+  forwardCode?: string;
 }
 
 export function groupTurnTrace(input: GroupTurnInput, end: TurnEnd, trace: TurnTrace, facts: TurnFacts): CallTrace {
@@ -94,6 +97,9 @@ export function groupTurnTrace(input: GroupTurnInput, end: TurnEnd, trace: TurnT
       stopped: facts.stopped,
       notice: facts.notice,
       delivery: end.delivery,
+      ...(facts.deliveryMode ? { deliveryMode: facts.deliveryMode } : {}),
+      ...(facts.deliveryFallback ? { deliveryFallback: true } : {}),
+      ...(facts.forwardCode ? { forwardCode: facts.forwardCode } : {}),
       tools: end.tools.length ? end.tools : undefined,
       toolFailures: trace.toolFailures?.length ? trace.toolFailures : undefined,
       ...(cardMeta ? { cards: cardMeta, cardCount: cardMeta.length } : {}),
