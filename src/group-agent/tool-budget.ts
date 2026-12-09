@@ -83,7 +83,7 @@ function supplementBody(text: string): string | undefined {
  * A dangling supplement is appended to that reply, or dropped when there is nothing to append it to.
  * Raw tool text and talk about the cap become one short sentence that still names the asker.
  */
-export function settleToolLimitAnswer(texts: readonly string[], nick?: string): string {
+export function settleToolLimitResult(texts: readonly string[], nick?: string): { text: string; fallback: boolean } {
   let main: string | undefined;
   const extras: string[] = [];
   for (const raw of texts) {
@@ -99,10 +99,14 @@ export function settleToolLimitAnswer(texts: readonly string[], nick?: string): 
     main = body;
     extras.length = 0;
   }
-  if (!main) return toolLimitFallback(nick);
-  if (!extras.length) return main;
+  if (!main) return { text: toolLimitFallback(nick), fallback: true };
+  if (!extras.length) return { text: main, fallback: false };
   const gap = /[。！？!?]$/.test(main) ? "" : "。";
-  return `${main}${gap}${extras.join("")}`;
+  return { text: `${main}${gap}${extras.join("")}`, fallback: false };
+}
+
+export function settleToolLimitAnswer(texts: readonly string[], nick?: string): string {
+  return settleToolLimitResult(texts, nick).text;
 }
 
 export interface GroupToolBudget {

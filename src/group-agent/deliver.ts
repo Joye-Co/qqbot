@@ -10,7 +10,7 @@
  * for good stops the rest; a chunk with no result also stops the rest and makes the whole answer uncertain.
  */
 import { splitPlainReply, shouldForward, REPLY_INTERVAL_MS } from "../reply-presentation.js";
-import { semanticChunks } from "../semantic-chunks.js";
+import { SemanticChunkError, semanticChunks } from "../semantic-chunks.js";
 import type { Delivery } from "./session-store.js";
 
 export interface RouterNamespace {
@@ -41,6 +41,8 @@ export interface DeliveryResult {
   attempts: number;
   /** The merged forward was rejected and the ordinary chunks were used. */
   fallback: boolean;
+  /** Semantic chunking failed before sending a forward; ordinary chunks were used instead (#40). */
+  chunkError?: string;
 }
 
 export type DeliverFn = (input: DeliveryInput) => Promise<Delivery>;
@@ -65,8 +67,9 @@ export function routerDelivery(ns: RouterNamespace, wait: (ms: number) => Promis
     let attempts = 0;
     let lastCode = "";
     let fellBack = false;
+    let chunkError: string | undefined;
     const finish = (delivery: Delivery): Delivery => {
-      try { onResult?.({ delivery, code: lastCode, attempts, fallback: fellBack }); } catch { /* the log is best effort */ }
+      try { onResult?.({ delivery, code: lastCode, attempts, fallback: fellBack, ...(chunkError ? { chunkError } : {}) }); } catch { /* the log is best effort */ }
       return delivery;
     };
     const post = async (action: string, params: Record<string, unknown>) => {
@@ -132,7 +135,11 @@ export function routerDelivery(ns: RouterNamespace, wait: (ms: number) => Promis
     // Like the bot (onebot.ts, config.forward: 200 / 450): a long answer is one merged forward, not several messages.
     let nodes: string[] | undefined;
     if (shouldForward(text, forward, FORWARD)) {
-      try { nodes = semanticChunks(text, FORWARD.nodeMaxLen); } catch { nodes = undefined; }
+      try { nodes = semanticChunks(text, FORWARD.nodeMaxLen); }
+      catch (err) {
+        chunkError = err instanceof SemanticChunkError ? err.code : "unknown";
+        nodes = undefined;
+      }
     }
     if (nodes?.length) {
       let selfId = "10000";

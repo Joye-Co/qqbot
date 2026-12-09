@@ -566,8 +566,57 @@ test("#1669 a dangling supplement is not sent on its own, and a real reply absor
 
   const long = "周五 20:00 开会，地点在二楼。".repeat(20);
   assert.ok([...long].length > 200);
-  const quoted = await ask("83", [...toolUses(TOOL_CAP + 1), fauxAssistantMessage(fauxText(long))]);
-  assert.equal(quoted.replyTo, "83");
-  assert.equal(quoted.text, long);
-  assert.equal(sent[0]!.action, "send_group_msg");
+  const store = new MemoryGroupSessionStore();
+  sent.length = 0;
+  const fauxLong = createFauxCore({ models: [{ id: "scripted", contextWindow: 128_000 }] });
+  fauxLong.setResponses([...toolUses(TOOL_CAP + 1), fauxAssistantMessage(fauxText(long))]);
+  const longGroup = new GroupAgent({ waitUntil() {} }, {}, {
+    store, streamFn: fauxLong.streamSimple, secrets: { get: () => "synthetic-key" }, tools: [tool],
+    deliver: routerDelivery(ns, async () => {}),
+  });
+  assert.equal((await longGroup.fetch(new Request("https://group-agent/turn", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ groupId: GROUP, turnId: "83", userId: "1001", nick: "小明", question: "这个数据从哪来", at: "2026-11-06T10:00:00.000Z", selected: GEMINI }),
+  }))).status, 202);
+  await settle();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.action, "send_group_forward_msg");
+  const forwardNodes = (sent[0]!.params.message as unknown as { data: { content: { data: { text: string } }[] } }[]).map(n => n.data.content[0]!.data.text);
+  assert.equal(forwardNodes.join(""), `正在回复 小明：\n${long}`);
+  assert.equal((await store.find(GROUP, "83"))?.answer, long, "display-only addressee header must not pollute session memory");
+
+  // #40: a 2050-char complete answer after hitting the 8-tool cap must also use merged forward instead of multi-message plain spam,
+  // while an explicit 「不要合并」 keeps quoted plain chunks without adding a redundant forward header.
+  const huge = "这是一段完整深入的架构分析结论与工程取舍说明。".repeat(95);
+  assert.ok([...huge].length > 1800);
+  sent.length = 0;
+  const fauxHuge = createFauxCore({ models: [{ id: "scripted", contextWindow: 128_000 }] });
+  fauxHuge.setResponses([...toolUses(TOOL_CAP + 1), fauxAssistantMessage(fauxText(huge))]);
+  const hugeGroup = new GroupAgent({ waitUntil() {} }, {}, {
+    store: new MemoryGroupSessionStore(), streamFn: fauxHuge.streamSimple, secrets: { get: () => "synthetic-key" }, tools: [tool],
+    deliver: routerDelivery(ns, async () => {}),
+  });
+  assert.equal((await hugeGroup.fetch(new Request("https://group-agent/turn", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ groupId: GROUP, turnId: "84", userId: "1001", nick: "小明", question: "展开分析这个架构", at: "2026-11-06T10:01:00.000Z", selected: GEMINI }),
+  }))).status, 202);
+  await settle();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.action, "send_group_forward_msg");
+
+  sent.length = 0;
+  const fauxNoFwd = createFauxCore({ models: [{ id: "scripted", contextWindow: 128_000 }] });
+  fauxNoFwd.setResponses([...toolUses(TOOL_CAP + 1), fauxAssistantMessage(fauxText(long))]);
+  const noFwdGroup = new GroupAgent({ waitUntil() {} }, {}, {
+    store: new MemoryGroupSessionStore(), streamFn: fauxNoFwd.streamSimple, secrets: { get: () => "synthetic-key" }, tools: [tool],
+    deliver: routerDelivery(ns, async () => {}),
+  });
+  assert.equal((await noFwdGroup.fetch(new Request("https://group-agent/turn", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ groupId: GROUP, turnId: "85", userId: "1001", nick: "小明", question: "这个数据从哪来，不要合并", at: "2026-11-06T10:02:00.000Z", selected: GEMINI }),
+  }))).status, 202);
+  await settle();
+  const plain = firstSent(sent);
+  assert.equal(plain.replyTo, "85");
+  assert.equal(plain.text, long);
 });
