@@ -156,9 +156,14 @@ test('account queries on the D1 adapter: every flow runs, and no full scan of a 
   await login.logoutAll(userA.userId);
   await sql.prepare('DELETE FROM users WHERE id=?').bind(userB.userId).run();
 
-  const scans = [...plans.values()].flatMap(p => p.steps.filter(s => /^SCAN /.test(s) && !/^SCAN CONSTANT ROW/.test(s) && !s.includes('VIRTUAL TABLE INDEX')).map(s => ({ sql: p.sql, step: s })));
+  const allowedScan = (steps: readonly string[], step: string) => {
+    if (/^SCAN CONSTANT ROW/.test(step) || /VIRTUAL TABLE INDEX \d+:M/.test(step)) return true;
+    const sub = /^SCAN \(subquery-(\d+)\)$/.exec(step);
+    return !!sub && steps.includes(`CO-ROUTINE (subquery-${sub[1]})`);
+  };
+  const scans = [...plans.values()].flatMap(p => p.steps.filter(s => /^SCAN /.test(s) && !allowedScan(p.steps, s)).map(s => ({ sql: p.sql, step: s })));
   if (process.env.PRINT_PLANS) for (const p of plans.values()) console.log(`${p.sql}\n  ${p.steps.join('\n  ')}\n`);
-  const bad = scans.filter(({ step }) => !ALLOWED_SCANS[/^SCAN (\w+)/.exec(step)![1]]);
+  const bad = scans.filter(({ step }) => { const m = /^SCAN (\w+)/.exec(step); return !m || !ALLOWED_SCANS[m[1]]; });
   assert.deepEqual(bad, [], 'full scans: add an index, or allow the table with a reason');
   assert.ok(plans.size > 30, `the flows above ran ${plans.size} distinct statements`);
   db.close();

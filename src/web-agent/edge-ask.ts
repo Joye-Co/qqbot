@@ -84,7 +84,7 @@ export interface AskInput {
   cards?: CardSession;
 }
 
-const Lookup = Type.Object({ query: Type.String({ description: '检索词，最多 120 字' }) }, { additionalProperties: false });
+const Lookup = Type.Object({ query: Type.String({ description: '检索关键词（提取核心主题词，不要直接传整句口语提问），最多 120 字' }) }, { additionalProperties: false });
 const Recent = Type.Object({ days: Type.Optional(Type.Integer({ description: '往前看几天，1 到 30，默认 7', minimum: 1, maximum: 30 })) }, { additionalProperties: false });
 const WebQuery = Type.Object({ query: Type.String({ description: '搜索词，最多 120 字' }) }, { additionalProperties: false });
 const RepoUrl = Type.Object({ url: Type.String({ description: 'github.com 公开仓库链接，形如 https://github.com/用户名/仓库名' }) }, { additionalProperties: false });
