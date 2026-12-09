@@ -81,6 +81,7 @@ import { GROUP_TURN_KIND, groupTurnKey, groupTurnTrace } from "./turn-trace.js";
 import { RecentImages, wantsRecentImages, type RecentImageMessage } from "./recent-images.js";
 import { MessageImages, markedImages } from "./message-images.js";
 import { imageReader, type MediaBucket } from "./turn-images.js";
+import { JOYE_COOLDOWN_MS, stageJoyeImage } from "./joye-image.js";
 import { groupLiveFacts, profilesOn, renderProfile } from "../profiles/facts.js";
 
 export interface GroupAgentCtx {
@@ -228,6 +229,8 @@ export class GroupAgent {
   private generation = 0;
   /** Command message ids already handled, so a redelivered /compact does not compact twice. */
   private readonly commands = new Set<string>();
+  /** When this group last got the JOYE image; repeats inside JOYE_COOLDOWN_MS are consumed without a reply. */
+  private joyeAt = Number.NEGATIVE_INFINITY;
   /** #880: with DB and ROUTER bound. MEDIA_BUCKET carries the bytes of larger files. */
   private readonly documents?: CloudDocuments;
   /** #882: the group-file archive. Undefined until DB, ROUTER, MEDIA_BUCKET and GROUP_FILE_BUCKET are all bound. */
@@ -875,6 +878,7 @@ export class GroupAgent {
     const { groupId, userId, turnId, command, text } = body as Record<string, unknown>;
     if (typeof groupId !== "string" || typeof turnId !== "string" || typeof command !== "string") return new Response(null, { status: 400 });
     if (command === "refusal" || command === "reply_blocklist") return this.restriction(groupId, turnId, userId, command, typeof text === "string" ? text : "");
+    if (command === "joye") return this.joye(groupId, turnId);
     if (command !== "stop" && command !== "reset_context") return Response.json({ handled: false });
     if (this.commands.has(turnId)) return Response.json({ handled: true, duplicate: true });
     const state = await this.promptState?.().catch(() => undefined);
@@ -901,6 +905,29 @@ export class GroupAgent {
     }
     if (this.commands.size > 512) this.commands.delete(this.commands.values().next().value!);
     return Response.json({ handled: true, authorized: true });
+  }
+
+  /**
+   * @bot JOYE: anyone may ask, the reply is the fixed image quoting the message. Answered in the background so the
+   * router never waits for the send; a redelivered message or one inside the cooldown is consumed without a reply.
+   */
+  private joye(groupId: string, turnId: string): Response {
+    const media = this.archiveMedia, deliver = this.deliver;
+    if (!media || !deliver) return Response.json({ handled: false });
+    if (this.commands.has(turnId)) return Response.json({ handled: true, duplicate: true });
+    this.commands.add(turnId);
+    if (this.commands.size > 512) this.commands.delete(this.commands.values().next().value!);
+    const now = this.deps.now?.() ?? Date.now();
+    if (now - this.joyeAt < JOYE_COOLDOWN_MS) {
+      this.deps.log?.("group_joye", { delivery: "cooldown" });
+      return Response.json({ handled: true, cooldown: true });
+    }
+    this.joyeAt = now;
+    const work = stageJoyeImage(groupId, media)
+      .then(r2Key => deliver({ groupId, replyTo: turnId, text: "", images: [{ r2Key }] }))
+      .then(delivery => this.deps.log?.("group_joye", { delivery }), () => this.deps.log?.("group_joye", { delivery: "failed" }));
+    this.ctx.waitUntil?.(work);
+    return Response.json({ handled: true });
   }
 
   /**
