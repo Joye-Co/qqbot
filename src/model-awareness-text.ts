@@ -5,6 +5,7 @@
 
 /** Public names are curated, never copied from model descriptions or provider metadata. */
 export function publicName(model: { provider: string; id: string }): string | undefined {
+  if (model.provider === 'meta-muse' && model.id === 'muse-ember-1.1') return 'Meta Muse Ember 1.1';
   if (model.provider === 'deepseek-official' && model.id === 'deepseek-flash') return 'DeepSeek V4.1 Flash';
   if (model.provider === 'anthropic-official' && model.id === 'claude-sonnet-5-5') return 'Claude Sonnet 5.5';
   if (model.provider === 'anthropic-official' && model.id === 'claude-haiku-5-5') return 'Claude Haiku 5.5';

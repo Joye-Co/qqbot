@@ -91,6 +91,7 @@ test('gateway path list is exactly the scanned dependency set', () => {
     'src/profiles/facts.ts',
     'src/weekly-picks/draft.ts',
     'src/google-ai-studio.ts',
+    'src/meta-muse.ts',
     'dashboard-ui/index.html',
     'dashboard-ui/site-images.ts',
     'skills/jiajia/SKILL.md',
