@@ -14,7 +14,7 @@ import { TOOL_LIMIT_RESULT } from './turn-budget.js';
 import { endsWithHandback, toolCallNames, type TurnLog, fullTurnSource } from './turn-log.js';
 import { DEFAULT_REPORT_TIME_ZONE } from '../report-calendar.js';
 import { currentTimeNote } from '../turn-time.js';
-import { QQ_THREAD, addThreadTurn, findWebThread, pageEntry, pageQa, threadContext, validWebId } from './edge-threads.js';
+import { QQ_THREAD, addThreadTurn, findWebThread, pageEntry, pageQa, threadContextWithAnswers, validWebId } from './edge-threads.js';
 import { NO_RECENT, formatRecent, recentSince, recentSources, recentWithFallback, summarizeRecent } from './recent-qa.js';
 import { profilePlaceholder, withoutBlock } from '../profiles/facts.js';
 import { answerUsesSource, citedRefs, groundedSources, isSocialTurn, noteCareerMiss, noteUncited, parseSearchSources, rewriteShortCites, stripCiteLine, stripCitationMarkers, usedCiteIds, type GroundedSource, type SearchSourceRef } from './grounding.js';
@@ -39,6 +39,8 @@ export type EdgeResult =
 
 export interface QqMemory {
   recent(qqId: number): Promise<string>;
+  /** Same window as `recent()`, split so card allowlisting scans only assistant answers (#35). */
+  recentWithAnswers?(qqId: number): Promise<{ text: string; answers: string }>;
   /** Thread list only. Chat does not need it; a missing method is an empty QQ thread. */
   latest?(qqId: number): Promise<{ id: string; t: string; question: string; answer: string }[]>;
   add(qqId: number, turn: { id: string; time: string; question: string; answer: string }): Promise<void>;
@@ -170,9 +172,16 @@ export async function edgeChat(viewer: EdgeViewer, rawMessage: unknown, emit: Ed
     const page = ref ? await quiet(() => pageBody(deps.sql, ref, scope), undefined) : undefined;
     const covered = !!page && !!ref && 'origin' in target && target.origin === `${ref.kind}:${ref.id}`;
     const origin = 'origin' in target && !covered ? await quiet(() => originBody(deps.sql, target.origin, 'all'), undefined) : undefined;
-    const history = 'qq' in target
-      ? await quiet(() => deps.qqMemory?.recent(target.qq) ?? Promise.resolve(''), '')
-      : account && 'id' in target ? await threadContext(deps.sql, account.userId, target.id, clock) : '';
+    const threadHistory = 'qq' in target
+      ? await quiet(
+        async () => deps.qqMemory?.recentWithAnswers
+          ? deps.qqMemory.recentWithAnswers(target.qq)
+          : { text: await (deps.qqMemory?.recent(target.qq) ?? Promise.resolve('')), answers: '' },
+        { text: '', answers: '' },
+      )
+      : account && 'id' in target ? await threadContextWithAnswers(deps.sql, account.userId, target.id, clock) : { text: '', answers: '' };
+    const history = threadHistory.text;
+    const historyAnswers = threadHistory.answers;
     const profile = account && deps.profileFor ? await quiet(() => deps.profileFor!(account, message), undefined) : undefined;
     const promptContext = [profile?.text, origin, history, page].filter(Boolean).join('\n\n');
     const traced = <T>(value: T): T => profile ? withoutBlock(value, profile.text, profilePlaceholder(profile.count)) : value;
@@ -183,6 +192,8 @@ export async function edgeChat(viewer: EdgeViewer, rawMessage: unknown, emit: Ed
     const qaIds = (sources: readonly GroundedSource[]) => sources.filter(s => s.citeId.startsWith('q:')).map(s => s.citeId.slice(2));
     if (cardSession) {
       cardSession.scanTopics(promptContext);
+      // #35: allow public /qa/ links from trusted context (origin, page, and assistant history answers), never user-pasted text.
+      cardSession.scanAnswers([origin, historyAnswers, page].filter(Boolean).join('\n\n'));
       if (ref?.kind === 'qa') cardSession.allowAnswers([ref.id]);
     }
     let retrieved = 0;
