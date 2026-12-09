@@ -91,7 +91,7 @@ test('0088 backfills every legacy KV table, singleton, and job lease idempotentl
     INSERT INTO dashboard_pseudonym_meta (key, value) VALUES ('next_seq_floor', 42);
     INSERT INTO admin_password (id, hash, updated_at) VALUES (1, 'scrypt:salt:deadbeef', '2026-11-10T00:00:00.000Z');
     INSERT INTO model_settings (id, primary_alias, backup, updated_at, updated_by)
-      VALUES (1, 'gemini4', '["ds41"]', '2026-11-15T05:06:07.000Z', 'admin@example.com');
+      VALUES (1, 'hydrogen', '["ds41"]', '2026-11-15T05:06:07.000Z', 'admin@example.com');
     INSERT INTO group_agent_delivery_alert (id, alerted_at) VALUES (1, 1763856000000);
     INSERT INTO member_profile_web (id, cursor, lease_until, updated_at)
       VALUES (1, '2026-11-22T10:00:00.000Z', 1763900000000, '2026-11-22T10:05:00.000Z');
@@ -118,7 +118,7 @@ test('0088 backfills every legacy KV table, singleton, and job lease idempotentl
   const pw = await getKvJson<{ hash: string; updated_at: string }>(sql, 'admin_password', 'default');
   assert.deepEqual(pw, { hash: 'scrypt:salt:deadbeef', updated_at: '2026-11-10T00:00:00.000Z' });
   const ms = await getKvJson<{ primary_alias: string; backup: string[]; updated_at: string; updated_by: string }>(sql, 'model_settings', 'default');
-  assert.deepEqual(ms, { primary_alias: 'gemini4', backup: ['ds41'], updated_at: '2026-11-15T05:06:07.000Z', updated_by: 'admin@example.com' });
+  assert.deepEqual(ms, { primary_alias: 'hydrogen', backup: ['ds41'], updated_at: '2026-11-15T05:06:07.000Z', updated_by: 'admin@example.com' });
   const alert = await getKvJson<{ alerted_at: number }>(sql, 'group_delivery_alert', 'default');
   assert.deepEqual(alert, { alerted_at: 1763856000000 });
 
@@ -267,7 +267,7 @@ test('0095 backfills all 15 Wave-2 micro-tables idempotently and kv_state empty-
   db.exec(`
     INSERT INTO conversation_meta (key, value) VALUES ('pre-cloud-messages:20002', '{"before":"2026-10-15T00:00:00.000Z","batch":"b1","complete":true,"rows":10,"updatedAt":"2026-10-16T00:00:00.000Z"}');
     INSERT INTO conversation_epochs (chat, epoch) VALUES ('group:20002', 4), ('private:30003', 2);
-    INSERT INTO group_models (group_id, alias, switched_at) VALUES (20002, 'gemini4', '2026-11-20T01:00:00.000Z');
+    INSERT INTO group_models (group_id, alias, switched_at) VALUES (20002, 'hydrogen', '2026-11-20T01:00:00.000Z');
     INSERT INTO group_state_files (kind, path, body) VALUES ('group-knowledge', '20002/policy.json', '{"publicEnabled":false}'), ('group-knowledge', '20002/notes/abc.json', '{"sourceScope":"group","groupId":20002,"text":"hi"}');
     INSERT INTO group_agent_alert_state (group_id, ingest_failures, ingest_alerted_at, mention_alerted_at, updated_at) VALUES ('20002', 3, 1763856000000, 1763857000000, 1763858000000);
     INSERT INTO group_agent_mention_watch (group_id, turn_id, accepted_at) VALUES ('20002', 'turn-77', 1763859000000);
@@ -293,7 +293,7 @@ test('0095 backfills all 15 Wave-2 micro-tables idempotently and kv_state empty-
   assert.equal(await getKv(sql, 'conversation_epochs', 'group:20002'), '4');
   assert.equal(await getKv(sql, 'conversation_epochs', 'private:30003'), '2');
   const modelEntry = await getKvEntry(sql, 'group_models', '20002');
-  assert.equal(modelEntry?.value, 'gemini4');
+  assert.equal(modelEntry?.value, 'hydrogen');
   assert.equal(modelEntry?.updated_at, '2026-11-20T01:00:00.000Z');
   assert.equal(await getKv(sql, 'group_state:group-knowledge', '20002/policy.json'), '{"publicEnabled":false}');
   assert.equal(await getKv(sql, 'group_state:group-knowledge', '20002/notes/abc.json'), '{"sourceScope":"group","groupId":20002,"text":"hi"}');

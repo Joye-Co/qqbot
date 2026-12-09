@@ -1,6 +1,6 @@
 /**
  * #885: the group Durable Object queues @ turns like the bot's protected queue (queue-fallback.ts):
- * one active turn, 3 waiting (1 per asker), 30 s wait, 90 s budget, 20 s no-progress (gemini4's first output: 45 s), 300 s hard release.
+ * one active turn, 3 waiting (1 per asker), 30 s wait, 90 s budget, 20 s no-progress (hydrogen's first output: 45 s), 300 s hard release.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -68,7 +68,7 @@ function setup(responses: Parameters<ReturnType<typeof createFauxCore>["setRespo
   const ask = async (turnId: string, userId: string, question = `问题${turnId}`) => {
     const res = await agent.fetch(new Request("https://group-agent/turn", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ groupId: GROUP, turnId, userId, question, at: new Date(clock.now()).toISOString(), selected: { provider: "vercel-gateway", id: "google/gemini-4-argon" } }),
+      body: JSON.stringify({ groupId: GROUP, turnId, userId, question, at: new Date(clock.now()).toISOString(), selected: { provider: "google-ai-studio", id: "gemini-4-hydrogen" } }),
     }));
     assert.equal(res.status, 202);
     await settle();
@@ -109,7 +109,7 @@ test("group queue: a question that waited 30 s is not run and gets the expiry no
   assert.equal(sent.some(s => s.text === "不该出现"), false);
 });
 
-test("group queue: a silent primary is cut after its first-output allowance (gemini4: 45 s, #1146) and the backup answers", async () => {
+test("group queue: a silent primary is cut after its first-output allowance (hydrogen: 45 s, #1146) and the backup answers", async () => {
   const { clock, sent, ask } = setup([hang, fauxAssistantMessage(fauxText("备用的回答"))]);
   await ask("1", "1001");
   await clock.tick(44_000);

@@ -13,7 +13,7 @@ import { readPromptState, type PromptState } from "../src/group-agent/prompt.js"
 import { GroupAgent } from "../src/group-agent/object.js";
 import { D1GroupSessionStore } from "../src/group-agent/session-store.js";
 import { groupToolDeps } from "../src/group-agent/host-tools.js";
-import { GEMINI4_ARGON_MODEL } from "../src/vercel-gateway.js";
+import { GEMINI4_HYDROGEN_MODEL } from "../src/google-ai-studio.js";
 
 const GROUP = 20002, ADMIN = 10001, MANAGER = 30003, MEMBER = 40004;
 const policy = { admins: [ADMIN], groups: [GROUP], groupAdmins: { [String(GROUP)]: [MANAGER] } };
@@ -92,7 +92,7 @@ test("#876 set_entertainment_mode: this turn's own command switches this group i
   assert.equal((await readPromptState(sql))!.entertainment[String(GROUP)], undefined);
   assert.match(text(await manager("开启娱乐模式").execute("c5", { enabled: true })), /已允许正常闲聊、玩梗等娱乐话题。下一轮问答生效/);
   assert.equal((await readPromptState(sql))!.entertainment[String(GROUP)], true);
-  const withModel = tool(turn({ direct: "关闭娱乐模式", entertainment: true, entertainmentModels: { [String(GROUP)]: "gemini4" } }), "set_entertainment_mode", sql)!;
+  const withModel = tool(turn({ direct: "关闭娱乐模式", entertainment: true, entertainmentModels: { [String(GROUP)]: "hydrogen" } }), "set_entertainment_mode", sql)!;
   assert.match(text(await withModel.execute("c6", { enabled: false })), /已禁止娱乐话题。下一轮问答生效.*本群大脑模型已恢复为群配置模型/);
   assert.equal((await readPromptState(sql))!.entertainment[String(GROUP)], false);
   assert.equal(tool(turn({ userId: String(MEMBER), role: "member" }), "set_entertainment_mode", sql), undefined);
@@ -105,8 +105,8 @@ test("#876 switch_model: an admin's switch is the next turn's model; Codex alias
   assert.match(text(await sw.execute("c1", {})), /当前大脑模型：未设置（跟随后台默认 ds41）/);
   assert.match(text(await sw.execute("c2", { model: "gpt6" })), /gpt6 已停用，请改用 ds41/);
   assert.match(text(await sw.execute("c2b", { model: "nope" })), /云上群没有叫 nope 的模型/);
-  assert.match(text(await sw.execute("c3", { model: "GEMINI4" })), /已切换为 gemini4/);
-  assert.deepEqual(await readGroupModel(sql, GROUP), { alias: "gemini4", provider: "vercel-gateway", id: GEMINI4_ARGON_MODEL });
+  assert.match(text(await sw.execute("c3", { model: "HYDROGEN" })), /已切换为 hydrogen/);
+  assert.deepEqual(await readGroupModel(sql, GROUP), { alias: "hydrogen", provider: "google-ai-studio", id: GEMINI4_HYDROGEN_MODEL });
 
   const used: string[] = [];
   const faux = createFauxCore({ models: [{ id: "scripted", contextWindow: 128_000 }] });
@@ -123,6 +123,6 @@ test("#876 switch_model: an admin's switch is the next turn's model; Codex alias
   await ask("1");
   state = { ...state, entertainment: { [String(GROUP)]: true } };
   await ask("2");
-  assert.deepEqual(used, [GEMINI4_ARGON_MODEL, "deepseek-flash"], "the D1 row over the router's choice, then the entertainment model");
+  assert.deepEqual(used, [GEMINI4_HYDROGEN_MODEL, "deepseek-flash"], "the D1 row over the router's choice, then the entertainment model");
   assert.deepEqual(turnModel({ record: "invalid", routed: { provider: "p", id: "i" }, entertainment: false }), { provider: "p", id: "i" });
 });

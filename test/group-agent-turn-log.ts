@@ -77,7 +77,7 @@ function gate() {
 }
 
 /** Gemini then the official backup: without D1 settings nothing selected would be official DeepSeek alone (#960). */
-const CMD = { provider: "vercel-gateway", id: "google/gemini-4-argon" };
+const CMD = { provider: "google-ai-studio", id: "gemini-4-hydrogen" };
 
 function harness(responses: Parameters<ReturnType<typeof createFauxCore>["setResponses"]>[0], options: { tools?: HostTool[]; migrations?: string[]; sql?: SqlDb; deliver?: DeliverFn } = {}) {
   const faux = createFauxCore({ models: [{ id: "scripted", contextWindow: 128_000 }] });
@@ -398,13 +398,13 @@ test("#980 usage: each attempt's replies count for that attempt's model with all
   const sql = db();
   const logger = new GroupTurnLogger({ sql, salt: SALT });
   await logger.write(turnLog("101", [
-    { provider: "vercel-gateway", id: "google/gemini-4-argon", called: true, failure: "service", messages: [{ role: "user" }, reply(100, 20, 300, 0)] },
+    { provider: "google-ai-studio", id: "gemini-4-hydrogen", called: true, failure: "service", messages: [{ role: "user" }, reply(100, 20, 300, 0)] },
     { provider: "deepseek", id: "deepseek-chat", called: true, messages: [{ role: "user" }, reply(50, 10, 400, 5), { role: "toolResult" }, reply(60, 30, 450, 0)] },
     { provider: "unused", id: "never-called", called: false, messages: [] },
   ]));
   assert.deepEqual(await usageRows(sql), [
     { day: "2026-10-19", grp: "g-000000000001", provider: "deepseek", model: "deepseek-chat", input_tokens: 110, output_tokens: 40, cache_read_tokens: 850, cache_write_tokens: 5 },
-    { day: "2026-10-19", grp: "g-000000000001", provider: "vercel-gateway", model: "google/gemini-4-argon", input_tokens: 100, output_tokens: 20, cache_read_tokens: 300, cache_write_tokens: 0 },
+    { day: "2026-10-19", grp: "g-000000000001", provider: "google-ai-studio", model: "gemini-4-hydrogen", input_tokens: 100, output_tokens: 20, cache_read_tokens: 300, cache_write_tokens: 0 },
   ]);
   const [turn] = await sql.prepare("SELECT input_tokens, output_tokens FROM group_agent_turns").all<{ input_tokens: number; output_tokens: number }>();
   assert.deepEqual({ ...turn }, { input_tokens: 210, output_tokens: 60 }, "the 0033 row keeps its own meaning");

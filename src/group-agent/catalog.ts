@@ -6,10 +6,9 @@ import { backupChain, reviewedChain, type BackupOption } from "../backup-model.j
 import { DEEPSEEK_OFFICIAL_PROVIDER, DEEPSEEK_V41_MODEL } from "../deepseek-official.js";
 import { estimateTextTokens } from "../token-estimate.js";
 import { GEMINI4_HYDROGEN_LIMITS, GEMINI4_HYDROGEN_MODEL, GOOGLE_AI_STUDIO_BASE_URL, GOOGLE_AI_STUDIO_PROVIDER } from "../google-ai-studio.js";
-import { VERCEL_GATEWAY_PROVIDER, GEMINI4_ARGON_MODEL } from "../vercel-gateway.js";
 import type { Model } from "@earendil-works/pi-ai";
 
-export type GroupSecretName = "DEEPSEEK_API_KEY" | "VERCEL_AI_GATEWAY_KEY" | "GEMINI_API_KEY";
+export type GroupSecretName = "DEEPSEEK_API_KEY" | "GEMINI_API_KEY";
 export type CatalogApi = "openai-completions" | "google-generative-ai";
 
 export interface CatalogModel {
@@ -23,7 +22,7 @@ export interface CatalogModel {
   baseUrl: string;
   api: CatalogApi;
   cost: { input: number; output: number; cacheRead: number; cacheWrite: number };
-  thinkingFormat?: "deepseek" | "openrouter";
+  thinkingFormat?: "deepseek";
   /** How long a turn may take to its first output before it counts as no_progress (#1146). Later outputs: the policy's progressMs. */
   firstProgressMs: number;
 }
@@ -33,7 +32,6 @@ export function firstProgressMsOf(model: { provider: string; id: string }): numb
   return GROUP_API_MODELS.find(entry => entry.provider === model.provider && entry.id === model.id)?.firstProgressMs;
 }
 
-/** Command Code was removed for good (#988); official DeepSeek is the only DeepSeek channel. */
 export const GROUP_API_MODELS: readonly CatalogModel[] = [
   {
     provider: DEEPSEEK_OFFICIAL_PROVIDER,
@@ -48,21 +46,6 @@ export const GROUP_API_MODELS: readonly CatalogModel[] = [
     cost: { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 },
     thinkingFormat: "deepseek",
     firstProgressMs: 20_000,
-  },
-  {
-    provider: VERCEL_GATEWAY_PROVIDER,
-    id: GEMINI4_ARGON_MODEL,
-    name: "Gemini 4 Argon",
-    input: ["text", "image"],
-    contextWindow: 256_000,
-    maxTokens: 32_768,
-    secret: "VERCEL_AI_GATEWAY_KEY",
-    baseUrl: "https://ai-gateway.vercel.sh/v1",
-    api: "openai-completions",
-    cost: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 0 },
-    thinkingFormat: "openrouter",
-    // Medium reasoning does not stream and often takes over 20 s to the first output (#1146).
-    firstProgressMs: 45_000,
   },
   {
     provider: GOOGLE_AI_STUDIO_PROVIDER,
@@ -95,11 +78,9 @@ export function isCodexSubscription(model: { provider: string; id: string }): bo
     || model.id === "gpt-5.6-luna";
 }
 
-/** Same effort map for API group models. */
 export function groupThinkingLevel(model: { id: string; provider?: string }): "low" | "medium" | "high" | undefined {
   if (model.provider === "anthropic-official") return "low";
   if (model.provider === GOOGLE_AI_STUDIO_PROVIDER) return "low";
-  if (model.provider === VERCEL_GATEWAY_PROVIDER) return "medium";
   return undefined;
 }
 

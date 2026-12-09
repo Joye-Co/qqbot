@@ -19,7 +19,7 @@ import {
 const PROMPT = '【群友 在群里发给你的消息】\n示例项目最新版本是多少？';
 const secrets = { get: () => 'synthetic-key' };
 const tmp = () => mkTmp('trace-replay-');
-const GEMINI = GROUP_API_MODELS.find(m => m.provider === 'vercel-gateway')!;
+const GEMINI = GROUP_API_MODELS.find(m => m.provider === 'google-ai-studio')!;
 
 function trace(over: Partial<GroupTurnLog> = {}): GroupTurnLog {
   return {
@@ -169,7 +169,7 @@ test('the thinking variant changes the outgoing request; default keeps the produ
   for (const thinking of ['default', 'high', 'off'] as const) await replayTurn(trace({ tools: [], attempts: [] }), { ...DEFAULT_VARIANT, thinking }, { streamFn: capture, secrets });
   const gemini: Variant = { ...DEFAULT_VARIANT, model: GEMINI };
   for (const thinking of ['default', 'off'] as const) await replayTurn(trace({ tools: [], attempts: [] }), { ...gemini, thinking }, { streamFn: capture, secrets });
-  assert.deepEqual(seen, [undefined, 'high', undefined, 'medium', undefined]);
+  assert.deepEqual(seen, [undefined, 'high', undefined, 'low', undefined]);
 
   // Through pi-ai's own request builder: DeepSeek's thinking switch in the HTTP body.
   const bodies: Record<string, unknown>[] = [];
@@ -261,8 +261,8 @@ test('roles, skips, variants and corrections', () => {
   assert.equal(skipReason(trace({ document: true })), 'document');
   assert.equal(skipReason({ ...trace(), truncated: { bytes: 1, cap: 1 } } as GroupTurnLog), 'truncated');
   assert.equal(skipReason(trace({ prompt: undefined, attempts: [] })), 'no_prompt');
-  const v = parseVariant('name=gem-high,model=vercel-gateway/google/gemini-4-argon,thinking=high,system=/x/sys.txt', () => '系统提示');
-  assert.equal(v.model !== 'trace' && v.model.id, 'google/gemini-4-argon');
+  const v = parseVariant('name=gem-high,model=google-ai-studio/gemini-4-hydrogen,thinking=high,system=/x/sys.txt', () => '系统提示');
+  assert.equal(v.model !== 'trace' && v.model.id, 'gemini-4-hydrogen');
   assert.deepEqual(v.system, { file: '/x/sys.txt', text: '系统提示' });
   assert.throws(() => parseVariant('name=a,model=gpt-unknown'), /catalog/);
   assert.throws(() => parseVariant(`name=${RECORDED}`));

@@ -111,16 +111,16 @@ function seed(raw: DatabaseSync) {
   usage(raw, '2026-10-22', 999, 999, 999, 999);
 
   raw.prepare(`INSERT INTO kv_state(namespace, key, value, updated_at) VALUES ('model_settings', 'default', ?, '2026-10-21T01:00:00.000Z')`).run(
-    JSON.stringify({ primary_alias: 'gemini4', backup: ['ds41'], updated_at: '2026-10-21T01:00:00.000Z', updated_by: 'person@example.com' }),
+    JSON.stringify({ primary_alias: 'hydrogen', backup: ['ds41'], updated_at: '2026-10-21T01:00:00.000Z', updated_by: 'person@example.com' }),
   );
   const audit = raw.prepare("INSERT INTO review_audit(at, action, unit_id, detail, domain, actor) VALUES (?, ?, ?, ?, 'model_settings', ?)");
   const email = 'person@example.com';
   const setting = (primary: string, backup: string[]) => ({ primary, backup });
   const choice = (alias: string) => ({ group: '4242424242', alias });
-  audit.run(at('2026-10-20', '09:00'), 'default_model', 'default', JSON.stringify({ before: setting('ds41', []), after: setting('gemini4', ['ds41']) }), email);
-  audit.run(at('2026-10-21', '09:00'), 'group_model', 'group:4242424242', JSON.stringify({ before: choice('ds41'), after: choice('gemini4') }), email);
+  audit.run(at('2026-10-20', '09:00'), 'default_model', 'default', JSON.stringify({ before: setting('ds41', []), after: setting('hydrogen', ['ds41']) }), email);
+  audit.run(at('2026-10-21', '09:00'), 'group_model', 'group:4242424242', JSON.stringify({ before: choice('ds41'), after: choice('hydrogen') }), email);
   audit.run(at('2026-10-18', '09:00'), 'default_model', 'default', JSON.stringify({ before: setting('ds41', []), after: setting('ds41', ['ds41']) }), email);
-  audit.run(at('2026-10-22', '09:00'), 'default_model', 'default', JSON.stringify({ before: setting('gemini4', ['ds41']), after: setting('gemini4', []) }), email);
+  audit.run(at('2026-10-22', '09:00'), 'default_model', 'default', JSON.stringify({ before: setting('hydrogen', ['ds41']), after: setting('hydrogen', []) }), email);
 
   raw.prepare(`INSERT INTO kv_state(namespace, key, value, updated_at)
     VALUES
@@ -310,14 +310,14 @@ test('questions, group turns, models and health over two days, with the previous
   assert.deepEqual(webs[0].output, { current: 7, previous: 4, ratio: 0.75 });
   assert.deepEqual(webs[0].turns, { current: 4, previous: 2, ratio: 1 });
   assert.deepEqual(webs[1].turns, { current: 1, previous: 0, ratio: null });
-  assert.deepEqual(model.setting, { primary: 'gemini4', backup: ['ds41'], updatedAt: '2026-10-21T01:00:00.000Z', source: 'row' });
+  assert.deepEqual(model.setting, { primary: 'hydrogen', backup: ['ds41'], updatedAt: '2026-10-21T01:00:00.000Z', source: 'row' });
   const changes = model.changes as Count & { items: { at: string; scope: string; before: object; after: object }[] };
   assert.equal(changes.current, 2);
   assert.equal(changes.previous, 1);
   assert.equal(changes.ratio, 1);
   assert.deepEqual(changes.items, [
-    { at: at('2026-10-20', '09:00'), scope: 'default', before: { primary: 'ds41', backup: [] }, after: { primary: 'gemini4', backup: ['ds41'] } },
-    { at: at('2026-10-21', '09:00'), scope: 'group', before: { alias: 'ds41' }, after: { alias: 'gemini4' } },
+    { at: at('2026-10-20', '09:00'), scope: 'default', before: { primary: 'ds41', backup: [] }, after: { primary: 'hydrogen', backup: ['ds41'] } },
+    { at: at('2026-10-21', '09:00'), scope: 'group', before: { alias: 'ds41' }, after: { alias: 'hydrogen' } },
   ]);
 
   const health = await healthSection.load(sql, window);
@@ -341,7 +341,7 @@ test('questions, group turns, models and health over two days, with the previous
   assert.doesNotMatch(payload, LEAK);
   assert.match(payload, /deepseek-flash/);
   assert.match(payload, /deepseek-official/);
-  assert.match(payload, /gemini4/);
+  assert.match(payload, /hydrogen/);
   assert.match(payload, /ds41/);
 });
 

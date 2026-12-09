@@ -643,7 +643,7 @@ export function usageText(): string {
     'export 以只读模式打开本地 SQLite 并仅执行 SELECT，--print 只打印第一页的只读命令，不执行。',
     'replay 串行调用模型，--interval-ms 是两次实际调用之间的等待。中断后用同一个 --out 加 --resume 接着跑。',
     '变体：model=trace（原轮次的模型）或 catalog.ts 里的 provider/id；thinking=default（生产的映射）| off | low | medium | high …；system=trace（默认，trace 里存的原文；旧 trace 没有时按角色重建）| repo（总是用仓库的提示词按角色重建）| 一个文件。--corrections 只用于重建。',
-    '密钥只读环境变量 DEEPSEEK_API_KEY、VERCEL_AI_GATEWAY_KEY，不经 AI Gateway。',
+    '密钥只读环境变量 DEEPSEEK_API_KEY、GEMINI_API_KEY。',
     '输出目录必须在仓库外：真实 trace 和重放结果都不进仓库。',
   ].join('\n');
 }

@@ -8,7 +8,6 @@ export function publicName(model: { provider: string; id: string }): string | un
   if (model.provider === 'deepseek-official' && model.id === 'deepseek-flash') return 'DeepSeek V4.1 Flash';
   if (model.provider === 'anthropic-official' && model.id === 'claude-sonnet-5-5') return 'Claude Sonnet 5.5';
   if (model.provider === 'anthropic-official' && model.id === 'claude-haiku-5-5') return 'Claude Haiku 5.5';
-  if (model.provider === 'vercel-gateway' && model.id === 'google/gemini-4-argon') return 'Gemini 4 Argon';
   if (model.provider === 'google-ai-studio' && model.id === 'gemini-4-hydrogen') return 'Gemini 4 Hydrogen';
   return undefined;
 }

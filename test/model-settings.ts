@@ -45,30 +45,30 @@ const db = (): SqlDb => nodeSql(raw());
 
 test("#960/#988 choices: the primary is any model the cloud can call, the backup only official DeepSeek", () => {
   const choices = modelChoices();
-  assert.deepEqual(choices.primary.map(m => m.alias), ["ds41", "gemini4", "hydrogen"]);
+  assert.deepEqual(choices.primary.map(m => m.alias), ["ds41", "hydrogen"]);
   assert.deepEqual(choices.backup.map(m => m.alias), ["ds41"]);
   assert.deepEqual(DEFAULT_MODEL_SETTING, { primary: "ds41", backup: [] }, "official DeepSeek is the default");
   assert.deepEqual(settingModels(DEFAULT_MODEL_SETTING).primary, { provider: "deepseek-official", id: "deepseek-flash" });
 });
 
 test("#960 validation: unknown, Codex, unreviewed backups, duplicates and the primary repeated are refused, never repaired", () => {
-  assert.deepEqual(validModelSetting({ primary: "GEMINI4", backup: [" ds41 "] }), { primary: "gemini4", backup: ["ds41"] });
+  assert.deepEqual(validModelSetting({ primary: "HYDROGEN", backup: [" ds41 "] }), { primary: "hydrogen", backup: ["ds41"] });
   assert.deepEqual(validModelSetting({ primary: "ds41", backup: [] }), { primary: "ds41", backup: [] });
   for (const bad of [
     null, "ds41", {}, { primary: "nope", backup: [] }, { primary: "gpt6", backup: [] }, { primary: "sonnet55", backup: [] },
-    { primary: "ds41", backup: ["gemini4"] }, { primary: "ds41", backup: ["ds41"] }, { primary: "gemini4", backup: ["ds41", "ds41"] },
-    { primary: "ds41" }, { primary: "ds41", backup: "ds41" }, { primary: "gemini4", backup: ["ds41", "ds41", "ds41", "ds41"] },
+    { primary: "ds41", backup: ["hydrogen"] }, { primary: "ds41", backup: ["ds41"] }, { primary: "hydrogen", backup: ["ds41", "ds41"] },
+    { primary: "ds41" }, { primary: "ds41", backup: "ds41" }, { primary: "hydrogen", backup: ["ds41", "ds41", "ds41", "ds41"] },
   ]) assert.equal(validModelSetting(bad), undefined, JSON.stringify(bad));
 });
 
 test("#988 Command Code is gone: a new ds is refused on save; a stored ds reads as ds41, deduplicated", () => {
-  for (const bad of [{ primary: "ds", backup: [] }, { primary: "gemini4", backup: ["ds"] }, { primary: "ds41", backup: ["ds"] }]) {
+  for (const bad of [{ primary: "ds", backup: [] }, { primary: "hydrogen", backup: ["ds"] }, { primary: "ds41", backup: ["ds"] }]) {
     assert.equal(validModelSetting(bad), undefined, `save refuses ${JSON.stringify(bad)}`);
   }
   assert.deepEqual(storedModelSetting({ primary: "ds", backup: [] }), { primary: "ds41", backup: [] });
   assert.deepEqual(storedModelSetting({ primary: "ds", backup: ["ds41"] }), { primary: "ds41", backup: [] }, "a backup equal to the new primary goes");
-  assert.deepEqual(storedModelSetting({ primary: "gemini4", backup: ["ds", "ds41"] }), { primary: "gemini4", backup: ["ds41"] }, "the two DeepSeek tiers become one");
-  assert.deepEqual(storedModelSetting({ primary: "GEMINI4", backup: [" DS "] }), { primary: "gemini4", backup: ["ds41"] });
+  assert.deepEqual(storedModelSetting({ primary: "hydrogen", backup: ["ds", "ds41"] }), { primary: "hydrogen", backup: ["ds41"] }, "the two DeepSeek tiers become one");
+  assert.deepEqual(storedModelSetting({ primary: "HYDROGEN", backup: [" DS "] }), { primary: "hydrogen", backup: ["ds41"] });
   assert.equal(storedModelSetting({ primary: "gpt6", backup: [] })?.primary, "ds41", "retired Codex aliases read as ds41");
   assert.equal(storedModelSetting({ primary: "sonnet55", backup: [] }), undefined, "anything else that is invalid stays invalid");
   assert.equal(storedModelSetting({ primary: "ds41", backup: "ds" }), undefined);
@@ -96,10 +96,10 @@ test("#988 no backup chain can contain Command Code", () => {
   assert.deepEqual(backupChain({}), [{ provider: "deepseek-official", id: "deepseek-flash" }]);
   assert.throws(() => backupChain({ brain: { backup: [{ provider: "cmd-code", id: "deepseek/deepseek-v4.1-flash" }, { provider: "deepseek-official", id: "deepseek-flash" }] } }), /Unverified/, "an old config disables the chain instead of keeping Command Code");
   assert.equal(GROUP_API_MODELS.some(m => m.provider === "cmd-code"), false);
-  const plan = planGroupModels({ selected: { provider: "vercel-gateway", id: "google/gemini-4-argon" }, backup: [{ provider: "cmd-code", id: "deepseek/deepseek-v4.1-flash" }], text: "x", images: 0 });
-  assert.deepEqual(plan.attempts.map(m => m.provider), ["vercel-gateway"]);
+  const plan = planGroupModels({ selected: { provider: "google-ai-studio", id: "gemini-4-hydrogen" }, backup: [{ provider: "cmd-code", id: "deepseek/deepseek-v4.1-flash" }], text: "x", images: 0 });
+  assert.deepEqual(plan.attempts.map(m => m.provider), ["google-ai-studio"]);
   assert.deepEqual(plan.skipped, [{ provider: "", id: "", reason: "backup_unverified" }]);
-  for (const setting of [DEFAULT_MODEL_SETTING, { primary: "gemini4", backup: ["ds41"] }, storedModelSetting({ primary: "ds", backup: ["ds41"] })!]) {
+  for (const setting of [DEFAULT_MODEL_SETTING, { primary: "hydrogen", backup: ["ds41"] }, storedModelSetting({ primary: "ds", backup: ["ds41"] })!]) {
     const { primary, backup } = settingModels(setting);
     assert.equal([primary, ...backup].some(m => m.provider === "cmd-code"), false, JSON.stringify(setting));
   }
@@ -115,13 +115,13 @@ test("#988 no backup chain can contain Command Code", () => {
 test("#960 D1: no row is the default; a save is audited with who, when, before and after", async () => {
   const sql = db();
   assert.deepEqual(await readModelSetting(sql), { setting: { primary: "ds41", backup: [] }, updatedAt: null, updatedBy: null, source: "default" });
-  const first = await writeModelSetting(sql, { primary: "gemini4", backup: ["ds41"] }, "password", NOW);
+  const first = await writeModelSetting(sql, { primary: "hydrogen", backup: ["ds41"] }, "password", NOW);
   assert.deepEqual(first.before, { primary: "ds41", backup: [] });
   await writeModelSetting(sql, { primary: "ds41", backup: [] }, "access:admin@example.org", NOW + 1000);
   assert.deepEqual(await readModelSetting(sql), { setting: { primary: "ds41", backup: [] }, updatedAt: new Date(NOW + 1000).toISOString(), updatedBy: "access:admin@example.org", source: "row" });
   assert.deepEqual(await readModelAudit(sql), [
-    { at: new Date(NOW + 1000).toISOString(), actor: "access:admin@example.org", before: { primary: "gemini4", backup: ["ds41"] }, after: { primary: "ds41", backup: [] } },
-    { at: new Date(NOW).toISOString(), actor: "password", before: { primary: "ds41", backup: [] }, after: { primary: "gemini4", backup: ["ds41"] } },
+    { at: new Date(NOW + 1000).toISOString(), actor: "access:admin@example.org", before: { primary: "hydrogen", backup: ["ds41"] }, after: { primary: "ds41", backup: [] } },
+    { at: new Date(NOW).toISOString(), actor: "password", before: { primary: "ds41", backup: [] }, after: { primary: "hydrogen", backup: ["ds41"] } },
   ]);
 });
 
@@ -130,15 +130,15 @@ test("#988 D1: a row saved with ds before the removal reads as ds41, and the nex
   const sql = nodeSql(database);
   const at = new Date(NOW).toISOString();
   database.prepare("INSERT INTO kv_state VALUES ('model_settings', 'default', ?, ?)").run(
-    JSON.stringify({ primary_alias: "gemini4", backup: ["ds", "ds41"], updated_at: at, updated_by: "password" }),
+    JSON.stringify({ primary_alias: "hydrogen", backup: ["ds", "ds41"], updated_at: at, updated_by: "password" }),
     at,
   );
-  assert.deepEqual((await readModelSetting(sql) as any).setting, { primary: "gemini4", backup: ["ds41"] });
+  assert.deepEqual((await readModelSetting(sql) as any).setting, { primary: "hydrogen", backup: ["ds41"] });
   database.prepare("UPDATE kv_state SET value = ? WHERE namespace = 'model_settings' AND key = 'default'").run(
     JSON.stringify({ primary_alias: "ds", backup: ["ds41"], updated_at: at, updated_by: "password" }),
   );
   assert.deepEqual(await effectiveModelSetting(sql), { primary: "ds41", backup: [] });
-  const saved = await writeModelSetting(sql, { primary: "gemini4", backup: ["ds41"] }, "password", NOW + 1);
+  const saved = await writeModelSetting(sql, { primary: "hydrogen", backup: ["ds41"] }, "password", NOW + 1);
   assert.deepEqual(saved.before, { primary: "ds41", backup: [] });
   database.prepare("INSERT INTO kv_state(namespace, key, value, updated_at) VALUES ('group_models', ?, 'ds', ?)").run(String(GROUP), new Date(NOW).toISOString());
   assert.deepEqual(await readGroupModel(sql, GROUP), { alias: "ds41", provider: "deepseek-official", id: "deepseek-flash" }, "a group row with ds");
@@ -163,15 +163,15 @@ test("#960 D1: a stored value that fails validation is 'invalid'; callers run on
 test("#960 topic classification follows the setting but stays on DeepSeek V4.1 Flash (official DeepSeek since #988)", () => {
   const official = { provider: "deepseek-official", id: "deepseek-flash" };
   assert.deepEqual(classifierModels({ primary: "ds41", backup: [] }), { primary: official, backup: [] });
-  assert.deepEqual(classifierModels({ primary: "gemini4", backup: ["ds41"] }), { primary: official, backup: [] }, "Gemini is skipped");
-  assert.deepEqual(classifierModels({ primary: "gemini4", backup: [] }), { primary: official, backup: [] });
+  assert.deepEqual(classifierModels({ primary: "hydrogen", backup: ["ds41"] }), { primary: official, backup: [] }, "Gemini is skipped");
+  assert.deepEqual(classifierModels({ primary: "hydrogen", backup: [] }), { primary: official, backup: [] });
 });
 
 test("#960 plan: no selection is official DeepSeek; an empty backup list is no backup, not an unverified one", () => {
   const unset = planGroupModels({ text: "x", images: 0 });
   assert.deepEqual(unset.attempts.map(m => m.provider), ["deepseek-official"], "the default chain behind it is official DeepSeek only");
-  const none = planGroupModels({ selected: { provider: "vercel-gateway", id: "google/gemini-4-argon" }, backup: [], text: "x", images: 0 });
-  assert.deepEqual(none.attempts.map(m => m.provider), ["vercel-gateway"]);
+  const none = planGroupModels({ selected: { provider: "google-ai-studio", id: "gemini-4-hydrogen" }, backup: [], text: "x", images: 0 });
+  assert.deepEqual(none.attempts.map(m => m.provider), ["google-ai-studio"]);
   assert.deepEqual(none.skipped, []);
   assert.deepEqual(GROUP_AGENT_DEFAULT, { provider: "deepseek-official", id: "deepseek-flash" }, "the router's unset model too");
   assert.equal(modelFromGroupRecord(null).alias, "ds41");
@@ -200,18 +200,18 @@ function groupAgent(sql: SqlDb, used: string[], state: () => PromptState, env: R
 test("#960 group turns: no group row follows the setting (primary and backup chain); a group row and entertainment still win", async () => {
   const sql = db();
   const used: string[] = [];
-  let state: PromptState = { corrections: "", policy, entertainment: {}, entertainmentModels: { [String(GROUP)]: "gemini4" } };
+  let state: PromptState = { corrections: "", policy, entertainment: {}, entertainmentModels: { [String(GROUP)]: "hydrogen" } };
   const { agent, faux } = groupAgent(sql, used, () => state);
-  const ask = (turnId: string) => agent.turn({ groupId: String(GROUP), turnId, question: "你好", userId: String(MEMBER), at: "2026-10-19T00:00:00.000Z", selected: { provider: "vercel-gateway", id: "google/gemini-4-argon" } });
+  const ask = (turnId: string) => agent.turn({ groupId: String(GROUP), turnId, question: "你好", userId: String(MEMBER), at: "2026-10-19T00:00:00.000Z", selected: { provider: "google-ai-studio", id: "gemini-4-hydrogen" } });
 
   faux.setResponses([fauxAssistantMessage(fauxText("好"))]);
   await ask("1");
   assert.deepEqual(used.splice(0), ["deepseek-official/deepseek-flash"], "no row: the default setting, not the router's selection");
 
-  await writeModelSetting(sql, { primary: "gemini4", backup: ["ds41"] }, "password", NOW);
+  await writeModelSetting(sql, { primary: "hydrogen", backup: ["ds41"] }, "password", NOW);
   faux.setResponses([fauxAssistantMessage([], { stopReason: "error", errorMessage: "503 service unavailable" }), fauxAssistantMessage(fauxText("好"))]);
   const backed = await ask("2");
-  assert.deepEqual(used.splice(0), ["vercel-gateway/google/gemini-4-argon", "deepseek-official/deepseek-flash"], "saved: the next turn takes it, backup chain included");
+  assert.deepEqual(used.splice(0), ["google-ai-studio/gemini-4-hydrogen", "deepseek-official/deepseek-flash"], "saved: the next turn takes it, backup chain included");
   assert.equal(backed.fallback, true);
 
   await writeGroupModel(sql, GROUP, "ds41", NOW);
@@ -224,29 +224,27 @@ test("#960 group turns: no group row follows the setting (primary and backup cha
   state = { ...state, entertainment: { [String(GROUP)]: true } };
   faux.setResponses([fauxAssistantMessage(fauxText("好"))]);
   await ask("4");
-  assert.deepEqual(used.splice(0), ["vercel-gateway/google/gemini-4-argon"], "the entertainment model");
+  assert.deepEqual(used.splice(0), ["google-ai-studio/gemini-4-hydrogen"], "the entertainment model");
 
   state = { ...state, entertainmentModels: { [String(GROUP)]: "ds" } };
-  await writeModelSetting(sql, { primary: "gemini4", backup: [] }, "password", NOW);
+  await writeModelSetting(sql, { primary: "hydrogen", backup: [] }, "password", NOW);
   faux.setResponses([fauxAssistantMessage(fauxText("好"))]);
   await ask("5");
   assert.deepEqual(used.splice(0), ["deepseek-official/deepseek-flash"], "#988: an entertainment model still named ds is official DeepSeek");
 });
 
-const GEMINI = { provider: "vercel-gateway", id: "google/gemini-4-argon" };
-
 test("#988 availability: every catalog model is direct and needs its own secret", () => {
   const of = (env: Record<string, string>) => modelAvailability(env).map(a => [a.provider, a.available, a.via ?? a.reason]);
   const geminiOff = ["google-ai-studio", false, "missing_secret"];
-  assert.deepEqual(of({}), [["deepseek-official", false, "missing_secret"], ["vercel-gateway", false, "missing_secret"], geminiOff]);
-  assert.deepEqual(of({ DEEPSEEK_API_KEY: "k" }), [["deepseek-official", true, "secret"], ["vercel-gateway", false, "missing_secret"], geminiOff]);
-  assert.deepEqual(of({ DEEPSEEK_API_KEY: "k", VERCEL_AI_GATEWAY_KEY: "k", GEMINI_API_KEY: "k" }), [["deepseek-official", true, "secret"], ["vercel-gateway", true, "secret"], ["google-ai-studio", true, "secret"]]);
+  assert.deepEqual(of({}), [["deepseek-official", false, "missing_secret"], geminiOff]);
+  assert.deepEqual(of({ DEEPSEEK_API_KEY: "k" }), [["deepseek-official", true, "secret"], geminiOff]);
+  assert.deepEqual(of({ DEEPSEEK_API_KEY: "k", GEMINI_API_KEY: "k" }), [["deepseek-official", true, "secret"], ["google-ai-studio", true, "secret"]]);
   assert.equal(JSON.stringify(modelAvailability({ DEEPSEEK_API_KEY: "secret-value" })).includes("secret-value"), false, "no value leaves");
 });
 
 test("#988 group Worker: Gemini without its secret logs it and moves to the configured backup only; with it Gemini answers", async () => {
   const sql = db();
-  await writeModelSetting(sql, { primary: "gemini4", backup: ["ds41"] }, "password", NOW);
+  await writeModelSetting(sql, { primary: "hydrogen", backup: ["ds41"] }, "password", NOW);
   const state = (): PromptState => ({ corrections: "", policy, entertainment: {} });
   const used: string[] = [];
   const logs: [string, Record<string, unknown>][] = [];
@@ -255,11 +253,11 @@ test("#988 group Worker: Gemini without its secret logs it and moves to the conf
   const result = await noKey.agent.turn({ groupId: String(GROUP), turnId: "g1", question: "你好", userId: String(MEMBER), at: "2026-10-19T00:00:00.000Z" });
   assert.deepEqual(used.splice(0), ["deepseek-official/deepseek-flash"], "Gemini is not called; the backup answers");
   assert.equal(result.fallback, true);
-  assert.deepEqual(result.attempts.map((a: any) => [a.provider, a.called, a.failure]), [["vercel-gateway", false, "authentication"], ["deepseek-official", true, undefined]]);
+  assert.deepEqual(result.attempts.map((a: any) => [a.provider, a.called, a.failure]), [["google-ai-studio", false, "authentication"], ["deepseek-official", true, undefined]]);
   const line = logs.find(([e]) => e === "group_model_unavailable");
-  assert.deepEqual(line?.[1], { provider: "vercel-gateway", model: "google/gemini-4-argon", reason: "missing_secret", secret: "VERCEL_AI_GATEWAY_KEY", tier: "primary", next: "deepseek-official/deepseek-flash" });
+  assert.deepEqual(line?.[1], { provider: "google-ai-studio", model: "gemini-4-hydrogen", reason: "missing_secret", secret: "GEMINI_API_KEY", tier: "primary", next: "deepseek-official/deepseek-flash" });
 
-  await writeModelSetting(sql, { primary: "gemini4", backup: [] }, "password", NOW);
+  await writeModelSetting(sql, { primary: "hydrogen", backup: [] }, "password", NOW);
   const alone = groupAgent(sql, used, state, {}, { secrets: { get: (name: string) => name === "DEEPSEEK_API_KEY" ? "k" : undefined } });
   const none = await alone.agent.turn({ groupId: String(GROUP), turnId: "g2", question: "你好", userId: String(MEMBER), at: "2026-10-19T00:00:00.000Z" });
   assert.deepEqual(used.splice(0), [], "no backup configured: nothing else is tried");
@@ -268,15 +266,15 @@ test("#988 group Worker: Gemini without its secret logs it and moves to the conf
   const keyed = groupAgent(sql, used, state, {}, { secrets: { get: () => "k" } });
   keyed.faux.setResponses([fauxAssistantMessage(fauxText("好"))]);
   await keyed.agent.turn({ groupId: String(GROUP), turnId: "g3", question: "你好", userId: String(MEMBER), at: "2026-10-19T00:00:00.000Z" });
-  assert.deepEqual(used.splice(0), ["vercel-gateway/google/gemini-4-argon"], "with the key Gemini is the primary");
+  assert.deepEqual(used.splice(0), ["google-ai-studio/gemini-4-hydrogen"], "with the key Gemini is the primary");
 });
 
 test("#960 switch_model without a group row names the setting's model", async () => {
   const sql = db();
-  await writeModelSetting(sql, { primary: "gemini4", backup: [] }, "password", NOW);
+  await writeModelSetting(sql, { primary: "hydrogen", backup: [] }, "password", NOW);
   const sw = createAdminTools({ groupId: String(GROUP), userId: String(ADMIN), turnId: "81", role: "admin", direct: "", policy }, { sql, now: () => NOW }).find(t => t.name === "switch_model")!;
   const out = await sw.execute("c1", {});
-  assert.match(out.content.map(b => (b as { text?: string }).text ?? "").join(""), /当前大脑模型：未设置（跟随后台默认 gemini4）/);
+  assert.match(out.content.map(b => (b as { text?: string }).text ?? "").join(""), /当前大脑模型：未设置（跟随后台默认 hydrogen）/);
 });
 
 test("#988 switch_model in a cloud group: ds is retired, a model this Worker cannot call is refused, the list shows what it can", async () => {
@@ -285,7 +283,6 @@ test("#988 switch_model in a cloud group: ds is retired, a model this Worker can
   const sw = createAdminTools({ groupId: String(GROUP), userId: String(ADMIN), turnId: "82", role: "admin", direct: "", policy }, { sql, now: () => NOW, availability }).find(t => t.name === "switch_model")!;
   const say = async (params: Record<string, unknown>) => (await sw.execute("c", params)).content.map(b => (b as { text?: string }).text ?? "").join("");
   assert.match(await say({ model: "ds" }), /ds 已停用，请改用 ds41/);
-  assert.match(await say({ model: "gemini4" }), /gemini4 在这个环境调不了，群 Worker 缺 VERCEL_AI_GATEWAY_KEY，未修改。可用：ds41）/);
   assert.match(await say({ model: "hydrogen" }), /hydrogen 在这个环境调不了，群 Worker 缺 GEMINI_API_KEY，未修改。可用：ds41）/);
   assert.match(await say({ model: "ag-hydrogen" }), /ag-hydrogen 已停用，请改用 hydrogen/);
   assert.equal(await readGroupModel(sql, GROUP), undefined, "nothing written");
@@ -295,7 +292,7 @@ test("#988 switch_model in a cloud group: ds is retired, a model this Worker can
 
 test("#960 jobs: review calls follow the setting; the classifier takes its DeepSeek part and refuses any other answerer", async () => {
   const database = raw();
-  const env = { DB: fakeD1(database), DEEPSEEK_API_KEY: "k", VERCEL_AI_GATEWAY_KEY: "k" } as any;
+  const env = { DB: fakeD1(database), DEEPSEEK_API_KEY: "k", GEMINI_API_KEY: "k" } as any;
   const used: string[] = [];
   const faux = createFauxCore({ models: [{ id: "scripted", contextWindow: 128_000 }] });
   const stream = ((model: any, context: any, options: any) => { used.push(model.provider); return faux.streamSimple(model, context, options); }) as any;
@@ -304,10 +301,10 @@ test("#960 jobs: review calls follow the setting; the classifier takes its DeepS
   assert.equal(await plain.generate("s", "u", 60_000), "ok");
   assert.deepEqual([used.splice(0), plain.model.provider], [["deepseek-official"], "deepseek-official"], "no row: the default");
 
-  await writeModelSetting(nodeSql(database), { primary: "gemini4", backup: ["ds41"] }, "password", NOW);
+  await writeModelSetting(nodeSql(database), { primary: "hydrogen", backup: ["ds41"] }, "password", NOW);
   faux.setResponses([fauxAssistantMessage([], { stopReason: "error", errorMessage: "503 service unavailable" }), fauxAssistantMessage(fauxText("ok"))]);
   await reviewModel(env, undefined, undefined, stream).generate("s", "u", 60_000);
-  assert.deepEqual(used.splice(0), ["vercel-gateway", "deepseek-official"]);
+  assert.deepEqual(used.splice(0), ["google-ai-studio", "deepseek-official"]);
 
   faux.setResponses([fauxAssistantMessage(fauxText("ok"))]);
   const classifier = reviewModel(env, undefined, { classifier: true }, stream);
@@ -319,11 +316,11 @@ test("#960 jobs: review calls follow the setting; the classifier takes its DeepS
 
 const HOST = "site.example";
 /** `group` is the group Worker's env behind the GROUP_JOBS binding (#988); null leaves the binding out. */
-async function adminEnv(extra: Record<string, unknown> = {}, group: Record<string, string> | null = { DEEPSEEK_API_KEY: "k", VERCEL_AI_GATEWAY_KEY: "k" }) {
+async function adminEnv(extra: Record<string, unknown> = {}, group: Record<string, string> | null = { DEEPSEEK_API_KEY: "k", GEMINI_API_KEY: "k" }) {
   const database = raw();
   const token = "c".repeat(64);
   database.prepare("INSERT INTO admin_sessions(token_hash, expires_at) VALUES (?, ?)").run(createHash("sha256").update(token).digest("hex"), "2099-01-01T00:00:00.000Z");
-  database.prepare("INSERT INTO kv_state(namespace, key, value, updated_at) VALUES ('group_models', ?, 'gemini4', ?)").run(String(GROUP), new Date(NOW).toISOString());
+  database.prepare("INSERT INTO kv_state(namespace, key, value, updated_at) VALUES ('group_models', ?, 'hydrogen', ?)").run(String(GROUP), new Date(NOW).toISOString());
   const asked: string[] = [];
   const jobs = group ? { GROUP_JOBS: { fetch: async (request: Request) => { asked.push(new URL(request.url).pathname); return (groupWorker.fetch as any)(request, group); } } } : {};
   const env: Record<string, unknown> = { DB: fakeD1(database), ALLOWED_HOSTS: HOST, GATEWAY_KEY: "k", UPSTREAM_ORIGIN: "https://origin.example", EDGE_ROUTES: "admin-session,admin-models", DEEPSEEK_API_KEY: "sk-synthetic-deepseek", WEB_AGENT_AT_EDGE: "1", ...jobs, ...extra };
@@ -341,7 +338,7 @@ test("#960 route table: admin-models is migrated to always route to the Worker",
 });
 
 test("#960 GET /api/model-settings: what each place runs, the choices and the audit, admins only", async () => {
-  const { call, asked } = await adminEnv();
+  const { call, asked } = await adminEnv({}, { DEEPSEEK_API_KEY: "k" });
   const res = await call("GET");
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("cache-control"), "no-store");
@@ -350,12 +347,12 @@ test("#960 GET /api/model-settings: what each place runs, the choices and the au
   assert.equal(body.source, "default");
   assert.equal(body.availability, "checked");
   assert.deepEqual(asked, ["/models/available"], "asked the group Worker through its binding");
-  assert.deepEqual(body.choices.primary.map((m: any) => [m.alias, m.available]), [["ds41", true], ["gemini4", true], ["hydrogen", false]]);
+  assert.deepEqual(body.choices.primary.map((m: any) => [m.alias, m.available]), [["ds41", true], ["hydrogen", false]]);
   assert.equal(body.choices.primary.find((m: any) => m.alias === "hydrogen").note, "群 Worker 缺 GEMINI_API_KEY");
   assert.deepEqual(body.choices.backup.map((m: any) => m.alias), ["ds41"]);
   assert.deepEqual(body.surfaces.map((s: any) => s.key), ["group", "jobs", "topics", "bot", "web"]);
   assert.deepEqual(body.surfaces.find((s: any) => s.key === "web"), { key: "web", label: "网页夹夹", follows: false, models: [{ alias: null, provider: "deepseek-official", id: "deepseek-flash", name: "DeepSeek 官方" }], note: "直连 DeepSeek 官方，不跟随这里的设置" });
-  assert.deepEqual(body.groups, [{ groupId: String(GROUP), alias: "gemini4", switchedAt: new Date(NOW).toISOString() }]);
+  assert.deepEqual(body.groups, [{ groupId: String(GROUP), alias: "hydrogen", switchedAt: new Date(NOW).toISOString() }]);
   assert.deepEqual(body.audit, []);
   assert.equal(JSON.stringify(body).includes("sk-synthetic-deepseek"), false, "no provider key leaves");
   assert.equal(JSON.stringify(body).toLowerCase().includes("command"), false, "#988: no Command Code anywhere");
@@ -367,33 +364,33 @@ test("#960 POST /api/model-settings: validated, CSRF-checked, saved with an audi
   const { call, database } = await adminEnv();
   const bad = await call("POST", { primary: "gpt6", backup: [] });
   assert.equal(bad.status, 400);
-  assert.equal((await call("POST", { primary: "ds41", backup: ["gemini4"] })).status, 400);
+  assert.equal((await call("POST", { primary: "ds41", backup: ["hydrogen"] })).status, 400);
   assert.equal((await call("POST", { primary: "ds", backup: [] })).status, 400, "#988: ds can no longer be saved");
-  assert.equal((await call("POST", { primary: "gemini4", backup: ["ds41"] }, { origin: "https://evil.example" })).status, 403);
+  assert.equal((await call("POST", { primary: "hydrogen", backup: ["ds41"] }, { origin: "https://evil.example" })).status, 403);
   assert.equal(database.prepare("SELECT count(*) AS n FROM review_audit WHERE domain = 'model_settings'").get()!.n, 0, "nothing saved yet");
-  const ok = await call("POST", { primary: "gemini4", backup: ["ds41"] });
+  const ok = await call("POST", { primary: "hydrogen", backup: ["ds41"] });
   assert.equal(ok.status, 200);
   const body = await ok.json() as any;
-  assert.deepEqual(body.setting, { primary: "gemini4", backup: ["ds41"] });
+  assert.deepEqual(body.setting, { primary: "hydrogen", backup: ["ds41"] });
   assert.equal(body.source, "row");
   assert.equal(body.updatedBy, "password");
-  assert.deepEqual(body.audit.map((a: any) => [a.actor, a.before, a.after]), [["password", { primary: "ds41", backup: [] }, { primary: "gemini4", backup: ["ds41"] }]]);
+  assert.deepEqual(body.audit.map((a: any) => [a.actor, a.before, a.after]), [["password", { primary: "ds41", backup: [] }, { primary: "hydrogen", backup: ["ds41"] }]]);
   assert.deepEqual(body.surfaces.find((s: any) => s.key === "topics").models.map((m: any) => m.alias), ["ds41"]);
   assert.equal((await call("PUT", { primary: "ds41", backup: [] })).status, 405);
 });
 
-test("#988 Gemini without VERCEL_AI_GATEWAY_KEY on the group Worker: marked unavailable on the page, refused on save", async () => {
+test("#988 Hydrogen without GEMINI_API_KEY on the group Worker: marked unavailable on the page, refused on save", async () => {
   const { call, database } = await adminEnv({}, { DEEPSEEK_API_KEY: "k" });
   const page = await (await call("GET")).json() as any;
-  const gemini = page.choices.primary.find((m: any) => m.alias === "gemini4");
-  assert.deepEqual([gemini.available, gemini.note], [false, "群 Worker 缺 VERCEL_AI_GATEWAY_KEY"]);
+  const gemini = page.choices.primary.find((m: any) => m.alias === "hydrogen");
+  assert.deepEqual([gemini.available, gemini.note], [false, "群 Worker 缺 GEMINI_API_KEY"]);
   assert.equal(page.choices.primary.find((m: any) => m.alias === "ds41").available, true);
   assert.deepEqual(page.surfaces.find((s: any) => s.key === "group").models.map((m: any) => [m.alias, m.available]), [["ds41", true]]);
 
-  const refused = await call("POST", { primary: "gemini4", backup: ["ds41"] });
+  const refused = await call("POST", { primary: "hydrogen", backup: ["ds41"] });
   assert.equal(refused.status, 400);
-  assert.deepEqual(await refused.json(), { error: "选的模型在这个环境调不了：群 Worker 缺它的凭据，见页面上的标注", code: "MODEL_UNAVAILABLE", unavailable: [{ alias: "gemini4", note: "群 Worker 缺 VERCEL_AI_GATEWAY_KEY" }] });
-  const perGroup = await call("POST", { group: String(GROUP), alias: "gemini4" });
+  assert.deepEqual(await refused.json(), { error: "选的模型在这个环境调不了：群 Worker 缺它的凭据，见页面上的标注", code: "MODEL_UNAVAILABLE", unavailable: [{ alias: "hydrogen", note: "群 Worker 缺 GEMINI_API_KEY" }] });
+  const perGroup = await call("POST", { group: String(GROUP), alias: "hydrogen" });
   assert.equal(perGroup.status, 400, "a group cannot be put on it either");
   assert.equal(database.prepare("SELECT count(*) AS n FROM review_audit WHERE domain = 'model_settings'").get()!.n, 0, "nothing saved");
   assert.equal((await call("POST", { group: String(GROUP), alias: "default" })).status, 200, "sending a group back to the default needs no model check");
@@ -401,9 +398,9 @@ test("#988 Gemini without VERCEL_AI_GATEWAY_KEY on the group Worker: marked unav
 });
 
 test("#988 Hydrogen availability requires GEMINI_API_KEY and never leaks key values", async () => {
-  const { call } = await adminEnv({}, { DEEPSEEK_API_KEY: "k", VERCEL_AI_GATEWAY_KEY: "k" });
+  const { call } = await adminEnv({}, { DEEPSEEK_API_KEY: "k" });
   const page = await (await call("GET")).json() as any;
-  assert.deepEqual(page.choices.primary.map((m: any) => [m.alias, m.available]), [["ds41", true], ["gemini4", true], ["hydrogen", false]]);
+  assert.deepEqual(page.choices.primary.map((m: any) => [m.alias, m.available]), [["ds41", true], ["hydrogen", false]]);
   assert.equal(page.choices.primary.find((m: any) => m.alias === "hydrogen").note, "群 Worker 缺 GEMINI_API_KEY");
   assert.equal((await call("POST", { group: String(GROUP), alias: "hydrogen" })).status, 400);
 
@@ -451,7 +448,7 @@ test("#988 without an answer from the group Worker nothing is offered or saved",
   const { call } = await adminEnv({}, null);
   const page = await (await call("GET")).json() as any;
   assert.equal(page.availability, "unknown");
-  assert.deepEqual(page.choices.primary.map((m: any) => m.available), [false, false, false]);
+  assert.deepEqual(page.choices.primary.map((m: any) => m.available), [false, false]);
   const res = await call("POST", { primary: "ds41", backup: [] });
   assert.equal(res.status, 503);
   assert.deepEqual(await res.json(), { error: "连不上群 Worker，确认不了哪些模型能调用，暂时不能保存", code: "MODEL_AVAILABILITY_UNKNOWN" });
@@ -466,7 +463,6 @@ test("#988 group Worker: GET /models/available answers names and booleans only; 
   assert.equal(text.includes("secret-value"), false);
   assert.deepEqual(JSON.parse(text).models.map((m: any) => [m.provider, m.available, m.secret ?? m.reason]), [
     ["deepseek-official", true, "DEEPSEEK_API_KEY"],
-    ["vercel-gateway", false, "VERCEL_AI_GATEWAY_KEY"],
     ["google-ai-studio", false, "GEMINI_API_KEY"],
   ]);
   assert.equal((await (groupWorker.fetch as any)(new Request("https://group-jobs/models/available", { method: "POST" }), {})).status, 404);
@@ -476,17 +472,17 @@ test("#960 per group: the page sets a cloud group's model or sends it back to th
   const { call, database } = await adminEnv();
   database.prepare("INSERT INTO kv_state VALUES ('group_prompt', 'entertainment:20005', '0', ?)").run(new Date(NOW).toISOString());
   const listed = await (await call("GET")).json() as any;
-  assert.deepEqual(listed.groups.map((g: any) => [g.groupId, g.alias]), [[String(GROUP), "gemini4"], ["20005", null]], "cloud groups with and without their own model");
+  assert.deepEqual(listed.groups.map((g: any) => [g.groupId, g.alias]), [[String(GROUP), "hydrogen"], ["20005", null]], "cloud groups with and without their own model");
 
   assert.equal((await call("POST", { group: "20005", alias: "gpt6" })).status, 400, "only models the cloud can call");
   assert.equal((await call("POST", { group: "20005", alias: "ds" })).status, 400, "#988: not the retired alias");
   assert.equal((await call("POST", { group: "30001", alias: "ds41" })).status, 400, "only cloud groups the database knows");
   const set = await (await call("POST", { group: "20005", alias: "ds41" })).json() as any;
-  assert.deepEqual(set.groups.map((g: any) => [g.groupId, g.alias]), [[String(GROUP), "gemini4"], ["20005", "ds41"]]);
+  assert.deepEqual(set.groups.map((g: any) => [g.groupId, g.alias]), [[String(GROUP), "hydrogen"], ["20005", "ds41"]]);
   const back = await (await call("POST", { group: String(GROUP), alias: "default" })).json() as any;
   assert.deepEqual(back.groups.map((g: any) => [g.groupId, g.alias]), [[String(GROUP), null], ["20005", "ds41"]]);
   assert.deepEqual(back.audit.slice(0, 2).map((a: any) => [a.before, a.after]), [
-    [{ group: String(GROUP), alias: "gemini4" }, { group: String(GROUP), alias: null }],
+    [{ group: String(GROUP), alias: "hydrogen" }, { group: String(GROUP), alias: null }],
     [{ group: "20005", alias: null }, { group: "20005", alias: "ds41" }],
   ]);
 

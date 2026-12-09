@@ -98,7 +98,6 @@ export interface GroupAgentEnv extends AlertEnv, ContentAnnounceEnv, Omit<GroupT
   /** Comma-separated groups whose messages the dashboard keeps (the bot's publicGroupIds). Set in the dashboard. */
   DASHBOARD_GROUPS?: string;
   DEEPSEEK_API_KEY?: string;
-  VERCEL_AI_GATEWAY_KEY?: string;
   GEMINI_API_KEY?: string;
   /** The bot's dashboard.publicSiteUrl: links in report and interview replies (#874). */
   REPORT_SITE_URL?: string;

@@ -86,7 +86,6 @@ export const GATEWAY_PATHS = [
   'src/turn-time.ts',
   'src/profiles/facts.ts',
   'src/weekly-picks/draft.ts',
-  'src/vercel-gateway.ts',
   'src/google-ai-studio.ts',
   'dashboard-ui/index.html',
   'dashboard-ui/site-images.ts',
