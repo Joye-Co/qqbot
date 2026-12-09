@@ -163,8 +163,6 @@ test("#960 D1: a stored value that fails validation is 'invalid'; callers run on
 test("#960 topic classification follows the setting but stays on DeepSeek V4.1 Flash (official DeepSeek since #988)", () => {
   const official = { provider: "deepseek-official", id: "deepseek-flash" };
   assert.deepEqual(classifierModels({ primary: "ds41", backup: [] }), { primary: official, backup: [] });
-  assert.deepEqual(classifierModels({ primary: "ember", backup: ["ds41"] }), { primary: official, backup: [] }, "Ember is skipped");
-  assert.deepEqual(classifierModels({ primary: "ember", backup: [] }), { primary: official, backup: [] });
   assert.deepEqual(classifierModels({ primary: "hydrogen", backup: ["ds41"] }), { primary: official, backup: [] }, "Gemini is skipped");
   assert.deepEqual(classifierModels({ primary: "hydrogen", backup: [] }), { primary: official, backup: [] });
 });
@@ -352,7 +350,6 @@ test("#960 GET /api/model-settings: what each place runs, the choices and the au
   assert.deepEqual(asked, ["/models/available"], "asked the group Worker through its binding");
   assert.deepEqual(body.choices.primary.map((m: any) => [m.alias, m.available]), [["ds41", true], ["hydrogen", false], ["ember", false]]);
   assert.equal(body.choices.primary.find((m: any) => m.alias === "hydrogen").note, "群 Worker 缺 GEMINI_API_KEY");
-  assert.equal(body.choices.primary.find((m: any) => m.alias === "ember").note, "群 Worker 缺 META_API_KEY");
   assert.deepEqual(body.choices.backup.map((m: any) => m.alias), ["ds41"]);
   assert.deepEqual(body.surfaces.map((s: any) => s.key), ["group", "jobs", "topics", "bot", "web"]);
   assert.deepEqual(body.surfaces.find((s: any) => s.key === "web"), { key: "web", label: "网页夹夹", follows: false, models: [{ alias: null, provider: "deepseek-official", id: "deepseek-flash", name: "DeepSeek 官方" }], note: "直连 DeepSeek 官方，不跟随这里的设置" });

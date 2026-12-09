@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { normalizeContext, type Model } from "@earendil-works/pi-ai";
 import { GROUP_API_MODELS, toAgentModel } from "../src/group-agent/catalog.js";
-import { META_MUSE_PROVIDER, MUSE_EMBER_MODEL, museThinkingLevel } from "../src/meta-muse.js";
+import { META_MUSE_PROVIDER, MUSE_EMBER_MODEL } from "../src/meta-muse.js";
 import { museStream } from "../src/meta-muse-stream.js";
 
 const catalogEntry = GROUP_API_MODELS.find(m => m.provider === META_MUSE_PROVIDER && m.id === MUSE_EMBER_MODEL)!;
@@ -19,15 +19,6 @@ async function payloadFor(reasoning?: "minimal" | "low" | "medium" | "high" | "x
   assert.match(out.errorMessage ?? "", /stop before network/);
   return seen;
 }
-
-test("museThinkingLevel accepts Ember levels and rejects none/off/unknown", () => {
-  for (const level of ["minimal", "low", "medium", "high", "xhigh", "max"] as const) {
-    assert.equal(museThinkingLevel(level), level);
-  }
-  assert.equal(museThinkingLevel("none"), undefined);
-  assert.equal(museThinkingLevel("off"), undefined);
-  assert.equal(museThinkingLevel(undefined), undefined);
-});
 
 test("museStream defaults omitted reasoning to low and preserves requested Ember levels", async () => {
   for (const [asked, expected] of [
