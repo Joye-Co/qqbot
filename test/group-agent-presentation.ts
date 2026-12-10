@@ -143,12 +143,26 @@ test("#1463 a rejected merged forward falls back to ordinary chunks once; other 
   assert.deepEqual(fallback.calls.map(c => c.action), ["send_group_forward_msg", "send_group_msg"]);
   assert.equal(fallback.calls[1]!.text!.length > 0, true, "the whole answer is still delivered as plain text");
   assert.equal(fallback.results[0]!.fallback, true);
+  assert.equal(fallback.results[0]!.mode, "plain");
+  assert.equal(fallback.results[0]!.forwardCode, "REJECTED");
   const timeout = scripted(["TIMEOUT"]);
   assert.equal(await timeout.send(LONG, true), "uncertain");
   assert.deepEqual(timeout.calls.map(c => c.action), ["send_group_forward_msg"], "a forward that may have gone out is never re-sent as chunks");
+  assert.equal(timeout.results[0]!.mode, "forward");
+  assert.equal(timeout.results[0]!.forwardCode, "TIMEOUT");
   const both = scripted(["REJECTED"]);
   assert.equal(await both.send(LONG, true), "failed");
   assert.equal(both.calls.at(-1)!.action, "send_group_msg");
+});
+
+test("presentation: a long reply with an indivisible >450-char URL still sends as a merged forward", async () => {
+  const longUrl = `https://example.com/${"a".repeat(480)}`;
+  const answer = `参考链接：${longUrl}\n${"说明文字。".repeat(20)}`;
+  const r = scripted(["OK"]);
+  assert.equal(await r.send(answer), "sent");
+  assert.deepEqual(r.calls.map(c => c.action), ["send_group_forward_msg"]);
+  assert.equal(r.results[0]!.mode, "forward");
+  assert.equal(r.results[0]!.fallback, false);
 });
 
 test("#1463 a later chunk that cannot be sent after earlier ones went out is uncertain, not failed", async () => {

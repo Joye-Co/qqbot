@@ -69,6 +69,9 @@ export interface GroupTurnLog {
   /** The host notice code sent instead of an answer (user-notice.ts). */
   notice?: string;
   delivery?: string;
+  deliveryMode?: string;
+  deliveryFallback?: boolean;
+  forwardCode?: string;
   provider: string;
   model: string;
   fallback: boolean;
