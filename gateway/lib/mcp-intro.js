@@ -2,12 +2,12 @@
 // 文案、接入模板和额度数字都在 lib/mcp-guide.js，网站应用的 /mcp 页读同一份；这里只负责拼成不跑脚本也能读的 HTML。
 // 外壳里的应用脚本照常保留（和 /about、/qa/ 等公开页一样）：浏览器里应用接管后渲染带站点样式的同一页。
 import { renderPage, text, link, list, esc } from "./page-document.js";
-import { MCP_CLIENTS, MCP_PAGE, MCP_PATH, SKILL_PAGE, fillEndpoint, mcpLimits } from "./mcp-guide.js";
+import { MCP_CLIENTS, MCP_PAGE, MCP_PATH, SKILL_PAGE, agentSetupPrompt, fillEndpoint, mcpInstallLinks, mcpLimits } from "./mcp-guide.js";
 import toolsFile from "../vendor/jiajia-mcp/tools.json" with { type: "json" };
 import { interviewLlmsTitle } from "./interview-catalog.js";
 
 export { mcpEntryHtml } from "./qa-document.js";
-export { MCP_CLIENTS, MCP_PATH, mcpLimits } from "./mcp-guide.js";
+export { MCP_CLIENTS, MCP_PATH, agentSetupPrompt, mcpInstallLinks, mcpLimits } from "./mcp-guide.js";
 
 /** 契约里的工具：名字和一句话用途（title）。只从 vendored tools.json 来，不另写一份。 */
 export function mcpToolSummaries() {
@@ -47,6 +47,32 @@ const withCode = (value) => text(value).replace(/`([^`<>]+)`/g, "<code>$1</code>
 
 const pre = (code, endpoint) => code ? `<pre style="overflow-x:auto;background:#f3eee3;padding:.75rem 1rem;border-radius:12px;font-size:.85rem;line-height:1.5"><code>${esc(fillEndpoint(code, endpoint))}</code></pre>` : "";
 
+const SAFE_INSTALL_SCHEME = /^(?:cursor|vscode|vscode-insiders|lmstudio):/i;
+const installLink = (href, label) => (typeof href === "string" && SAFE_INSTALL_SCHEME.test(href) ? `<a href="${esc(href)}">${text(label)}</a>` : text(label));
+
+function quickStartBlock(endpoint) {
+  const { quickStart } = MCP_PAGE;
+  const installs = mcpInstallLinks(endpoint);
+  const prompt = agentSetupPrompt(endpoint);
+  const installItems = installs.map((item) => `${installLink(item.href, item.label)}：${text(item.note)}`);
+  return section(
+    quickStart.title,
+    `<p>${text(quickStart.lead)}</p>` +
+      `<h3>${text(quickStart.installTitle)}</h3>${list(installItems)}` +
+      `<h3>${text(quickStart.promptTitle)}</h3><p>${text(quickStart.promptNote)}</p>${pre(prompt, endpoint)}`,
+    quickStart.id,
+  );
+}
+
+function firstRunBlock(endpoint) {
+  const { firstRun } = MCP_PAGE;
+  return section(
+    firstRun.title,
+    `<p>${text(firstRun.lead)}</p>${pre(firstRun.prompt, endpoint)}<p>${withCode(firstRun.expect)}</p>`,
+    firstRun.id,
+  );
+}
+
 function section(title, inner, id) {
   return `<section${id ? ` id="${esc(id)}"` : ""}><h2>${text(title)}</h2>${inner}</section>`;
 }
@@ -69,8 +95,10 @@ export function mcpIntroBody(endpoint) {
     `<p><a href="/">← 回到夹夹首页</a></p><p>${text(MCP_PAGE.lead)}</p><p><a href="#skill">${text(SKILL_PAGE.title)}</a></p>`,
     section(what.title, `<p>${text(what.text)}</p><p>${text(`${what.endpoint}：`)}<code style="overflow-wrap:anywhere">${esc(endpoint)}</code></p>`),
     section(login.title, `<p>${text(login.text)}</p><p>${link(login.action.href, login.action.label)}</p>`, "login"),
+    quickStartBlock(endpoint),
     section(clients.title, `<p>${text(clients.note)}</p>${steps}`, "clients"),
     skillBlock(endpoint),
+    firstRunBlock(endpoint),
     section(quota.title, `<p>${text(`${quota.limits(mcpLimits())}；${quota.rule}`)}</p><p>${text(quota.over)}</p><p>${text(quota.note)}</p>`, "quota"),
     section(privacy.title, list(privacy.items.map((n) => `<strong>${text(n.label)}</strong>：${withCode(n.text)}`)), "privacy"),
     section(docs.title, `<p>${text(docs.text)}</p><p>${docs.links.map((item) => link(`${MCP_PATH}#${item.id}`, item.label)).join("、")}</p>`, docs.id),
@@ -106,7 +134,9 @@ export function mcpMarkdown(canonicalHref) {
   const endpoint = canonicalHref;
   const origin = canonicalHref.endsWith(MCP_PATH) ? canonicalHref.slice(0, -MCP_PATH.length) : "";
   const abs = (href) => (href.startsWith("http") ? href : `${origin}${href}`);
-  const { what, login, clients, quota, privacy, docs } = MCP_PAGE;
+  const { what, login, quickStart, clients, firstRun, quota, privacy, docs } = MCP_PAGE;
+  const installs = mcpInstallLinks(endpoint);
+  const setupPrompt = agentSetupPrompt(endpoint);
   const lines = [
     canonicalHref,
     "",
@@ -130,6 +160,22 @@ export function mcpMarkdown(canonicalHref) {
     "",
     `[${login.action.label}](${abs(login.action.href)})`,
     "",
+    `## ${quickStart.title}`,
+    "",
+    quickStart.lead,
+    "",
+    `### ${quickStart.installTitle}`,
+    "",
+    ...installs.map((item) => `- [${item.label}](${item.href})：${item.note}`),
+    "",
+    `### ${quickStart.promptTitle}`,
+    "",
+    quickStart.promptNote,
+    "",
+    "```",
+    setupPrompt,
+    "```",
+    "",
     `## ${clients.title}`,
     "",
     clients.note,
@@ -152,6 +198,16 @@ export function mcpMarkdown(canonicalHref) {
     for (const step of client.skill.steps) lines.push("", step);
   }
   lines.push(
+    "",
+    `## ${firstRun.title}`,
+    "",
+    firstRun.lead,
+    "",
+    "```",
+    firstRun.prompt,
+    "```",
+    "",
+    firstRun.expect,
     "",
     `## ${quota.title}`,
     "",
