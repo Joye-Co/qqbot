@@ -23,6 +23,8 @@ const RULES = [
   { kind: "exit_document", allowed: ["text", "at_self"], match: (t) => t === "结束文件对话" },
   { kind: "refusal", allowed: ["text"], match: (t) => t.startsWith("/refusal ") },
   { kind: "reply_blocklist", allowed: ["text"], match: (t) => t.startsWith("/reply-blocklist") },
+  // An @ of the bot whose whole text is JOYE gets the fixed JOYE image. Without the @ it is ordinary chat.
+  { kind: "joye", allowed: ["text", "at_self"], required: "at_self", match: (t) => t === "JOYE" },
 ];
 
 export function controlCommand(message, selfId) {
@@ -30,5 +32,5 @@ export function controlCommand(message, selfId) {
   const text = message.filter((s) => s?.type === "text").map((s) => s.data?.text ?? "").join("").trim();
   const kinds = new Set(message.map((s) => s?.type === "text" ? "text" : s?.type === "reply" ? "reply"
     : s?.type === "at" && selfId > 0 && Number(s.data?.qq) === selfId ? "at_self" : "other"));
-  return RULES.find((r) => r.match(text) && [...kinds].every((k) => r.allowed.includes(k)))?.kind;
+  return RULES.find((r) => r.match(text) && [...kinds].every((k) => r.allowed.includes(k)) && (!r.required || kinds.has(r.required)))?.kind;
 }

@@ -1058,6 +1058,22 @@ test("router: /refusal and /reply-blocklist carry their text to /control (#878)"
   assert.deepEqual(bodies.map((b) => [b.command, b.text]), [["refusal", "/refusal status 40004"], ["reply_blocklist", "/reply-blocklist global block 40005"]]);
 });
 
+test("router: @bot JOYE goes to /control as joye; JOYE without the @, lowercase or with more text stays ordinary", async () => {
+  const paths = [];
+  const ns = { idFromName: (name) => name, get: () => ({ fetch: async (request) => { paths.push({ path: new URL(request.url).pathname, body: JSON.parse(await request.text()) }); return new Response("{}", { status: 202 }); } }) };
+  const { connect } = router({ ENVIRONMENT: "production", GROUP_AGENT: ns, rateLimit: { perUserPerMin: 30, globalPerHour: 30, maxQuestionLen: 500 } });
+  const c = connect();
+  await c.hello();
+  await c.say(event(1, atBot(61, " JOYE "), WHEN));
+  assert.deepEqual(paths, [{ path: "/control", body: { groupId: "20002", turnId: "61", command: "joye", userId: "30003" } }]);
+  await c.say(event(2, groupMsg(62, { message: [{ type: "text", data: { text: "JOYE" } }] }), WHEN));
+  await c.say(event(3, atBot(63, "joye"), WHEN));
+  await c.say(event(4, atBot(64, "JOYE 你好"), WHEN));
+  await c.say(event(5, atBot(65, "JOYE", { qq: 99999 }), WHEN));
+  assert.deepEqual(paths.slice(1).map((p) => p.body.command), [undefined, undefined]);
+  assert.deepEqual(c.ws.frames("ack").map((f) => f.upTo), [1, 2, 3, 4, 5]);
+});
+
 // #1147 复读计数和云上群消息 id 存 DO SQLite：消息之间重建 DO（模拟休眠驱逐）也照常计数。
 const sayRepeat = (router, ws, i) => router.webSocketMessage(ws, JSON.stringify(event(i, groupMsg(100 + i, { user_id: 30003 + i, message: [{ type: "text", data: { text: "复读" } }] }), WHEN, { antiRepeat: true })));
 
