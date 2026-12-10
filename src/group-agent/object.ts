@@ -81,6 +81,7 @@ import { GROUP_TURN_KIND, groupTurnKey, groupTurnTrace } from "./turn-trace.js";
 import { RecentImages, wantsRecentImages, type RecentImageMessage } from "./recent-images.js";
 import { MessageImages, markedImages } from "./message-images.js";
 import { imageReader, type MediaBucket } from "./turn-images.js";
+import { JOYE_COOLDOWN_MS, JOYE_FALLBACK_TEXT, stageJoyeImage } from "./joye-image.js";
 import { groupLiveFacts, profilesOn, renderProfile } from "../profiles/facts.js";
 
 export interface GroupAgentCtx {
@@ -105,6 +106,8 @@ export interface GroupAgentEnv extends AlertEnv, ContentAnnounceEnv, Omit<GroupT
   REPORT_SITE_URL?: string;
   /** #1157: "on" puts the asker's own profile into each turn (src/profiles/facts.ts profilesOn). */
   MEMBER_PROFILES?: string;
+  /** Optional HTTPS URL for the fixed `@bot JOYE` reply image; defaults to DEFAULT_JOYE_IMAGE_URL. */
+  JOYE_IMAGE_URL?: string;
 }
 
 export interface GroupAgentDeps {
@@ -146,6 +149,8 @@ export interface GroupAgentDeps {
   profiles?: SqlDb;
   /** Tests: where traces and feedback scores go instead of OTLP_ENDPOINT and OTLP_TOKEN. */
   traces?: TraceTarget;
+  /** Tests: fetch for the JOYE reply image instead of global fetch. */
+  joyeFetch?: typeof fetch;
 }
 
 /** The object's log lines as one JSON line each, for Workers Logs and wrangler tail (#961). Never question or answer text. */
@@ -228,6 +233,10 @@ export class GroupAgent {
   private generation = 0;
   /** Command message ids already handled, so a redelivered /compact does not compact twice. */
   private readonly commands = new Set<string>();
+  /** When this group last got the JOYE image; repeats inside JOYE_COOLDOWN_MS are consumed without a reply. */
+  private joyeAt = Number.NEGATIVE_INFINITY;
+  private readonly joyeImageUrl?: string;
+  private readonly joyeFetch?: typeof fetch;
   /** #880: with DB and ROUTER bound. MEDIA_BUCKET carries the bytes of larger files. */
   private readonly documents?: CloudDocuments;
   /** #882: the group-file archive. Undefined until DB, ROUTER, MEDIA_BUCKET and GROUP_FILE_BUCKET are all bound. */
@@ -259,6 +268,8 @@ export class GroupAgent {
     this.traces = options.traces ?? (tracing ? new TraceExporter(tracing, { log, waitUntil: promise => ctx.waitUntil?.(promise) }) : undefined);
     this.archive = options.archive ?? (this.traces instanceof TraceExporter ? this.traces : undefined);
     this.archiveMedia = env.MEDIA_BUCKET;
+    this.joyeImageUrl = env.JOYE_IMAGE_URL;
+    this.joyeFetch = options.joyeFetch;
     // Preserve existing groupLabel hashes that were salted with CF_AIG_GROUP_SALT.
     this.labelSalt = env.CF_AIG_GROUP_SALT || env.DASHBOARD_PSEUDONYM_SECRET || undefined;
     this.store = options.store ?? (env.DB ? new D1GroupSessionStore(d1Sql(env.DB)) : new MemoryGroupSessionStore());
@@ -875,6 +886,7 @@ export class GroupAgent {
     const { groupId, userId, turnId, command, text } = body as Record<string, unknown>;
     if (typeof groupId !== "string" || typeof turnId !== "string" || typeof command !== "string") return new Response(null, { status: 400 });
     if (command === "refusal" || command === "reply_blocklist") return this.restriction(groupId, turnId, userId, command, typeof text === "string" ? text : "");
+    if (command === "joye") return this.joye(groupId, turnId);
     if (command !== "stop" && command !== "reset_context") return Response.json({ handled: false });
     if (this.commands.has(turnId)) return Response.json({ handled: true, duplicate: true });
     const state = await this.promptState?.().catch(() => undefined);
@@ -901,6 +913,43 @@ export class GroupAgent {
     }
     if (this.commands.size > 512) this.commands.delete(this.commands.values().next().value!);
     return Response.json({ handled: true, authorized: true });
+  }
+
+  /**
+   * @bot JOYE: anyone may ask, the reply is the fixed image quoting the message. Answered in the background so the
+   * router never waits for the send; a redelivered message or one inside the cooldown is consumed without a reply.
+   */
+  private joye(groupId: string, turnId: string): Response {
+    const media = this.archiveMedia, deliver = this.deliver;
+    if (!media || !deliver) return Response.json({ handled: false });
+    if (this.commands.has(turnId)) return Response.json({ handled: true, duplicate: true });
+    this.commands.add(turnId);
+    if (this.commands.size > 512) this.commands.delete(this.commands.values().next().value!);
+    const now = this.deps.now?.() ?? Date.now();
+    if (now - this.joyeAt < JOYE_COOLDOWN_MS) {
+      this.deps.log?.("group_joye", { delivery: "cooldown" });
+      return Response.json({ handled: true, cooldown: true });
+    }
+    this.joyeAt = now;
+    const work = (async () => {
+      let r2Key: string | undefined;
+      try {
+        r2Key = await stageJoyeImage(groupId, media, { url: this.joyeImageUrl, fetch: this.joyeFetch });
+      } catch {
+        r2Key = undefined;
+      }
+      const input = r2Key
+        ? { groupId, replyTo: turnId, text: "", images: [{ r2Key }] }
+        : { groupId, replyTo: turnId, text: JOYE_FALLBACK_TEXT };
+      try {
+        const delivery = await deliver(input);
+        this.deps.log?.("group_joye", r2Key ? { delivery } : { delivery, fallback: true });
+      } catch {
+        this.deps.log?.("group_joye", r2Key ? { delivery: "failed" } : { delivery: "failed", fallback: true });
+      }
+    })();
+    this.ctx.waitUntil?.(work);
+    return Response.json({ handled: true });
   }
 
   /**
