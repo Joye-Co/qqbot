@@ -116,6 +116,8 @@ export function PublicSite() {
   const loginHref = loginHrefFor(location.pathname, location.search)
   const showLogin = account.state === 'out' && route.page !== 'login'
   const inbox = route.page === 'qa' && !closed
+  // The Q&A inbox fills the viewport and scrolls its list inside; an open Q&A below lg is one column and the page scrolls (#822).
+  const height = !inbox ? 'min-h-svh' : route.id ? 'min-h-svh lg:h-svh' : 'h-svh'
 
   const ssr = ssrBodyFor(location.pathname + location.search)
   const loading = <div role="status" aria-label="加载中" className="flex flex-col gap-6"><Skeleton className="h-12 w-60 rounded-xl" /><Skeleton className="h-80 rounded-[28px]" /></div>
@@ -164,12 +166,12 @@ export function PublicSite() {
     <AccountContext.Provider value={account}>
     <AgentCtx.Provider value={agent}>
     <McpOn.Provider value={mcpOn}>
-    <div className="flex min-h-svh bg-background text-foreground max-lg:flex-col">
+    <div className={`flex bg-background text-foreground max-lg:flex-col ${height}`}>
       {/* First Tab on every page (#827). The router would treat #main as a page change, so focus moves here. */}
       <a href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')?.focus() }} className="fixed top-3 left-3 z-[60] -translate-y-24 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground no-underline focus:translate-y-0">跳到正文</a>
       <AppSidebar links={links} active={active} agent={agent} signedIn={signedIn} user={user} loginHref={loginHref} showLogin={showLogin} isAdmin={isAdmin} mcp={mcpOn} onSearch={openPalette}
         updates={<UpdatesHint releases={releases} onUpdatesPage={route.page === 'updates'} wide />} />
-      <div data-scroll-root className="flex min-w-0 flex-1 flex-col">
+      <div data-scroll-root className="flex min-h-0 min-w-0 flex-1 flex-col">
         {main}
         {!onHome && !inbox && <SiteFooter isAdmin={isAdmin} mcp={mcpOn} />}
       </div>
