@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { MessageCircleQuestion, Square } from 'lucide-react'
 import { Mascot } from '@/components/site/Mascot'
-import { sendBlocked, stopServerTurn, streamChat, type AgentNotice, type SearchSourceRef } from './agent'
+import { sendBlocked, stopServerTurn, type AgentNotice, type SearchSourceRef } from './agent'
+import { runParts } from './agui/reducer.ts'
+import { runAgent } from './agui/transport.ts'
 import { agentEntryEvent, answerIdentity, report, runQuestionTracking, viewerTier } from './analytics'
 import { usageAdmin } from './is-admin.ts'
 import { LoginCtaLink } from './LoginCtaLink'
@@ -36,7 +38,7 @@ export function SearchAsk({ q, sources, settled, empty, forced, loginHref }: { q
     const ownTurn = crypto.randomUUID()
     abort.current = controller; runningTurn.current = ownTurn
     const out = await runQuestionTracking(
-      streamChat(text, { sources, turnId: ownTurn }, controller.signal, (shown, phase) => setAnswer(m => m && { ...m, text: shown, phase: phase ?? undefined })),
+      runAgent(text, { sources, turnId: ownTurn }, controller.signal, (run, phase) => setAnswer(m => m && { ...m, text: run.text, phase: phase ?? undefined, run: runParts(run) })),
       viewerTier(signedIn, account.me?.tier), text, report,
       { isAdmin: () => usageAdmin(), origin: location.origin, messageId: id, fromSearch: true, contextCount: sources.length },
     )
@@ -44,7 +46,7 @@ export function SearchAsk({ q, sources, settled, empty, forced, loginHref }: { q
     if (out.status === 'refused') { setAnswer(null); setNotice(out.notice) }
     else {
       const tracked = answerIdentity({ threadId: out.threadId, messageId: id, turnId: out.turnId })
-      setAnswer(m => m && { ...m, text: out.text, state: out.status, phase: undefined, trackId: tracked.message_id, threadId: tracked.thread_id, ...(out.reason ? { reason: out.reason } : {}) })
+      setAnswer(m => m && { ...m, text: out.text, state: out.status, phase: undefined, trackId: tracked.message_id, threadId: tracked.thread_id, ...(out.reason ? { reason: out.reason } : {}), ...(out.run ? { run: out.run } : {}) })
       if (out.status === 'done' && out.threadId && signedIn) setThreadId(out.threadId)
     }
     agent.asked()

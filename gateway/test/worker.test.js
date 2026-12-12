@@ -148,7 +148,7 @@ test("response headers: security headers everywhere; revalidate HTML, immutable 
   assert.equal(api.status, 404);
   assert.equal(api.headers.get("cache-control"), "no-store");
   assert.equal(api.headers.get("content-type"), "application/json", "API 4xx keeps its own body type, never HTML");
-  const csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+  const csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
   for (const res of [html, asset, missing, api]) {
     assert.equal(res.headers.get("content-security-policy"), csp);
     assert.match(res.headers.get("content-security-policy"), /font-src 'self' data:/);

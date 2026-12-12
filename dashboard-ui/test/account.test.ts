@@ -13,11 +13,10 @@ test('route: login, account and workspace pages', () => {
   assert.equal(navLabelFor('workspace'), '工作台')
 })
 
-test('nav: reports are not a destination; signed-in members get the workspace', () => {
-  assert.deepEqual(publicNav().map(l => l.label), ['答案', '社区讨论', '话题', '面经', '更新', '关于'])
+test('nav: the workspace leads for everyone; reports are not a main destination', () => {
+  assert.deepEqual(publicNav().map(l => l.label), ['工作台', '知识库', '关于'])
   assert.ok(!publicNav().some(l => l.label.includes('报')))
-  assert.deepEqual(navFor('email').map(l => l.label), ['工作台', '答案', '社区讨论', '话题', '面经', '更新'])
-  for (const link of navFor('email')) assert.notEqual(parseRoute(link.href, '').page, 'notfound', link.href)
+  for (const link of navFor(true)) assert.notEqual(parseRoute(link.href, '').page, 'notfound', link.href)
 })
 
 test('account: the /api/auth/me answer decides what the header shows', () => {
@@ -44,16 +43,12 @@ test('account: only same-site paths are followed after login', () => {
   assert.equal(safeNext('/picks?type=method'), '/picks?type=method')
   assert.equal(safeNext('/entries?id=e1#x'), '/entries?id=e1#x')
   for (const bad of [null, '', 'https://evil.example/', '//evil.example', '/\\evil.example', 'javascript:alert(1)', '/login', '/login?next=/x', '/admin', 'picks'])
-    assert.equal(safeNext(bad), '/home', String(bad))
+    assert.equal(safeNext(bad), '/', String(bad))
 })
 
-test('account: login from the visitor homepage opens the workspace (#544)', () => {
-  // The visitor homepage is not a signed-in destination. An older account then sees 「欢迎回来」
-  // on /home; a new account sees the checklist. Content links that already shipped on / stay.
-  for (const home of ['/', '/index.html', '/#join', '/index.html#join']) assert.equal(safeNext(home), '/home', home)
+test('account: login returns to the page it started from; the workspace is /', () => {
+  for (const home of ['/', '/#join', '/c/t1']) assert.equal(safeNext(home), home, home)
   assert.equal(safeNext('/?view=qa&id=c1'), '/?view=qa&id=c1')
-  assert.equal(safeNext('/?view=reports&id=r9'), '/?view=reports&id=r9')
-  assert.equal(safeNext('/index.html?view=qa&id=c1'), '/index.html?view=qa&id=c1')
 })
 
 test('account: email field errors are empty or bad format, and only those', () => {

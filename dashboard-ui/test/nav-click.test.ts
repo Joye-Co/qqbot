@@ -46,9 +46,7 @@ const vite: ViteDevServer = await createTestServer({
 })
 const { act, createElement } = await import('react')
 const { createRoot } = await import('react-dom/client')
-const { SiteHeader } = await vite.ssrLoadModule('/src/components/site/SiteHeader.tsx') as {
-  SiteHeader: (props: { viewer: string; links: { label: string; href: string }[]; showAction: boolean; searchHref: null }) => unknown
-}
+const { AppSidebar } = await vite.ssrLoadModule('/src/public/AppSidebar.tsx') as { AppSidebar: (props: Record<string, unknown>) => unknown }
 const { setUsageAdmin } = await vite.ssrLoadModule('/src/public/is-admin.ts') as {
   setUsageAdmin: (value: unknown, isReady: boolean) => void
 }
@@ -59,28 +57,26 @@ test('a nav click reports is_admin from usageAdmin', async () => {
   document.body.appendChild(host)
   const root = createRoot(host)
   await act(async () => {
-    root.render(createElement(SiteHeader, {
-      viewer: 'visitor',
-      links: [{ label: '精华', href: '/knowledge' }],
-      showAction: false,
-      searchHref: null,
+    root.render(createElement(AppSidebar, {
+      links: [{ label: '知识库', href: '/entries' }], agent: { reset() {}, isAdmin: false, activity: 0, threadId: null },
+      signedIn: false, loginHref: '/login', showLogin: false, isAdmin: false, mcp: false, onSearch() {},
     }))
   })
-  const link = [...document.querySelectorAll('a')].find(node => (node.textContent || '').trim() === '精华')
+  const link = [...document.querySelectorAll('a')].find(node => (node.textContent || '').trim() === '知识库')
   assert.ok(link)
 
   seen.length = 0
   setUsageAdmin(true, true)
   await act(async () => { link.click() })
   assert.deepEqual(seen.filter(event => event.name === 'nav_click'), [
-    { name: 'nav_click', data: { item: '精华', surface: 'sidebar', is_admin: true } },
+    { name: 'nav_click', data: { item: '知识库', surface: 'sidebar', is_admin: true } },
   ])
 
   seen.length = 0
   setUsageAdmin(false, true)
   await act(async () => { link.click() })
   assert.deepEqual(seen.filter(event => event.name === 'nav_click'), [
-    { name: 'nav_click', data: { item: '精华', surface: 'sidebar', is_admin: false } },
+    { name: 'nav_click', data: { item: '知识库', surface: 'sidebar', is_admin: false } },
   ])
 
   await act(async () => { root.unmount() })

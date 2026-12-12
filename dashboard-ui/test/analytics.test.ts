@@ -668,7 +668,7 @@ test('nav_click only reports the listed destinations on drawer or sidebar (#494)
   for (const item of NAV_CLICK_ITEMS) {
     for (const surface of NAV_CLICK_SURFACES) reporter.event(navClickEvent(item, surface))
   }
-  for (const item of ['知识库', '关于这个群', '工作台', '更多', '趋势', '问答 ', '', 'reader@example.org', '10001']) {
+  for (const item of ['资料库', '关于这个群', '控制台', '更多', '趋势', '问答 ', '', 'reader@example.org', '10001']) {
     reporter.event(navClickEvent(item, 'drawer'))
     reporter.event(navClickEvent(item, 'sidebar'))
   }

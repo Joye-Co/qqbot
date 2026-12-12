@@ -1,15 +1,9 @@
-/** #449: empty 面经 and a 周报 older than 14 days leave the main nav and the home blocks. */
+/** #449: an empty 面经 or a 周报 older than 14 days counts as closed; the knowledge base hides an empty tab. */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { interviewsOpen, partitionNav, reportWithinDays, sectionOpen, visibleHomeBlocks, weeklyOpen } from '../src/public/nav-presence.ts'
+import { interviewsOpen, reportWithinDays, sectionOpen, weeklyOpen } from '../src/public/nav-presence.ts'
 
 const NOW = new Date('2026-10-11T15:30:00Z')
-const LINKS = [
-  { label: '知识库', href: '/entries' },
-  { label: '面经', href: '/interviews' },
-  { label: '周报', href: '/reports' },
-  { label: '关于这个群', href: '/about' },
-]
 
 test('interviews stay in the nav only when total is greater than 0; loading and failure collapse', () => {
   assert.equal(interviewsOpen({ data: { total: 1 } }), true)
@@ -55,19 +49,3 @@ test('?nav=full forces both sections only when meta.environment is staging', () 
   assert.deepEqual(sectionOpen({ search: '?nav=other', environment: 'staging', interviews: { data: { total: 2 } }, reports: { data: { items: [{ date: '2026-10-01' }] } }, now: NOW }), { interviews: true, reports: true })
 })
 
-test('collapsed links move to 更多 and the home blocks disappear; open links stay put', () => {
-  const closed = partitionNav(LINKS, { interviews: false, reports: false })
-  assert.deepEqual(closed.primary.map(link => link.label), ['知识库', '关于这个群'])
-  assert.deepEqual(closed.more.map(link => link.href), ['/interviews', '/reports'])
-  assert.deepEqual(visibleHomeBlocks({ interviews: false, reports: false }), [])
-
-  const open = partitionNav(LINKS, { interviews: true, reports: true })
-  assert.deepEqual(open.primary.map(link => link.href), LINKS.map(link => link.href))
-  assert.deepEqual(open.more, [])
-  assert.deepEqual(visibleHomeBlocks({ interviews: true, reports: true }), ['interviews', 'reports'])
-
-  const reportsOnly = partitionNav(LINKS, { interviews: false, reports: true })
-  assert.deepEqual(reportsOnly.primary.map(link => link.label), ['知识库', '周报', '关于这个群'])
-  assert.deepEqual(reportsOnly.more.map(link => link.href), ['/interviews'])
-  assert.deepEqual(visibleHomeBlocks({ interviews: false, reports: true }), ['reports'])
-})

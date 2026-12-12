@@ -56,7 +56,7 @@ export function LoginPage() {
   useEffect(() => { if (account.state === 'in') goNext(next) }, [account.state, next])
   useEffect(() => { if (wait <= 0) return; const t = setTimeout(() => setWait(w => w - 1), 1000); return () => clearTimeout(t) }, [wait])
   useEffect(() => { if (step === 'code') codeRef.current?.focus() }, [step])
-  // Autofocus and the docked panel's layout shift blur this field before the reader has touched it.
+  // Autofocus and a layout shift can blur this field before the reader has touched it.
   useEffect(() => {
     const arm = () => { acted.current = true }
     window.addEventListener('pointerdown', arm)

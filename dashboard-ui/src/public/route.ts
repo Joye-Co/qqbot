@@ -14,10 +14,12 @@ export type Route = { page: Page; id: string; sub?: string }
 const WEEKLY_PATH = /^\/weekly(?:\/(\d{4}-\d{2}-\d{2}))?$/
 // #734: /u/<name>, the name percent-encoded. Same shape as gateway/lib/spa-routes.js.
 const CONTRIBUTOR_PAGE = /^\/u\/((?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2}){1,200})$/
+/** One conversation of the workspace, `/c/<threadId>`. Same shape as gateway/lib/spa-routes.js. */
+const THREAD_PAGE = /^\/c\/([A-Za-z0-9_-]{1,64})$/
 const PATHS: Record<string, Page> = {
   '/': 'home', '/index.html': 'home', '/discussions': 'qa', '/community': 'community',
   '/interviews': 'interviews', '/reports': 'reports', '/trends': 'trends', '/about': 'about',
-  '/picks': 'library', '/ideas': 'ideas', '/ideas/': 'ideas', '/entries': 'entry', '/search': 'search',
+  '/picks': 'library', '/ideas': 'ideas', '/ideas/': 'ideas', '/entries': 'entry', '/explore': 'library', '/search': 'search',
   '/login': 'login', '/account': 'account', '/account/bind': 'bind', '/home': 'workspace', '/home/profile': 'profile', '/updates': 'updates', '/unsubscribe': 'unsubscribe',
   // #1188: the MCP introduction. The Worker also writes its article into the shell (gateway/lib/mcp-intro.js); it exists only where MCP is on.
   '/mcp': 'mcp',
@@ -56,6 +58,8 @@ export function entryPermalinkId(pathname: string): string | undefined {
 }
 
 export function parseRoute(pathname: string, search: string): Route {
+  const thread = THREAD_PAGE.exec(pathname)
+  if (thread) return { page: 'home', id: thread[1] }
   const reportPublic = parseReportPath(pathname)
   if (reportPublic) return { page: 'reports', id: reportPublic }
   const contributor = CONTRIBUTOR_PAGE.exec(pathname)
@@ -90,11 +94,8 @@ export function parseRoute(pathname: string, search: string): Route {
   return { page, id: ['notfound', 'search', 'login', 'account', 'bind', 'workspace', 'profile', 'picks', 'updates', 'unsubscribe', 'mcp'].includes(page) ? '' : id }
 }
 
-/** The visitor homepage. Signed-in readers leave it for the workspace (#544).
- * `/?view=qa` and `/?view=reports` are content links that already went out, not this page. */
-export function isVisitorHome(pathname: string, search: string): boolean {
-  return parseRoute(pathname, search).page === 'home'
-}
+/** The workspace for one conversation. */
+export const threadHref = (id: string) => `/c/${encodeURIComponent(id)}`
 
 const withId = (path: string, id: string) => id ? `${path}?id=${encodeURIComponent(id)}` : path
 /** True when `routeId` is this message id, or a unique-looking 8–23 hex prefix of it (#1676). */
@@ -222,17 +223,42 @@ export function entriesListQuery(filters: LibraryFilters, page: number, pageSize
   }).toString()
 }
 
-// The visitor nav is one list (#900): 答案 / 话题 / 面经 / 关于,
-// kept in site-nav.ts next to the signed-in list. Raw Q&A is not a destination of its own (#205, 10-03):
-// it is reached as the sources of entries, from search and from 夹夹's answers. 推荐 is not a nav item
-// (#533, #905); the Worker 301s the old /knowledge there (#906).
-export const publicNav = () => navFor('visitor')
-// 推荐 is a view under 话题 (#559). Highlight that nav item; their tab titles come from PAGE_TITLE (#645).
-export const navLabelFor = (page: Page) => ({ qa: '原始讨论', community: '社区讨论', picks: '话题', interviews: '面经', reports: '周报', about: '关于', library: '答案', entry: '答案', workspace: '工作台', profile: '工作台', topics: '话题', updates: '更新' } as Partial<Record<Page, string>>)[page]
+export const publicNav = () => navFor(false)
+const EXPLORE_PAGES: readonly Page[] = ['library', 'entry', 'picks', 'topics', 'interviews', 'reports', 'weekly', 'qa', 'community', 'contributor', 'trends', 'ideas']
+/** The sidebar item a page belongs to. Every content page lives under 知识库. */
+export function navLabelFor(page: Page): string | undefined {
+  if (page === 'home' || page === 'workspace' || page === 'profile') return '工作台'
+  if (EXPLORE_PAGES.includes(page)) return '知识库'
+  if (page === 'mcp') return '接入 MCP'
+  if (page === 'about') return '关于'
+  return undefined
+}
+
+/** The four views of the knowledge base, each on its existing address. */
+export type ExploreTab = 'answers' | 'topics' | 'debates' | 'interviews'
+export const EXPLORE_TABS: readonly { tab: ExploreTab; label: string; href: string }[] = [
+  { tab: 'answers', label: '精选答案', href: '/entries' },
+  { tab: 'topics', label: '专题路线', href: '/topics' },
+  { tab: 'debates', label: '观点对比与周报', href: '/entries?type=discussion' },
+  { tab: 'interviews', label: '条件面经', href: '/interviews' },
+]
+/** Tabs shown for this knowledge-base address. A tab with nothing published (面经 at 0) is left out, unless it is the one open. */
+export function visibleExploreTabs(active: ExploreTab | null, sections: { interviews: boolean }) {
+  return EXPLORE_TABS.filter(t => t.tab !== 'interviews' || sections.interviews || active === 'interviews')
+}
+/** Which tab a knowledge-base address shows, or null for a page outside the four lists (one answer, one Q&A…). */
+export function exploreTab(pathname: string, search: string): ExploreTab | null {
+  const route = parseRoute(pathname, search)
+  if (route.page === 'library') return libraryFilters(pathname, search).type === 'discussion' ? 'debates' : 'answers'
+  if ((route.page === 'topics' && !route.id) || route.page === 'picks') return 'topics'
+  if ((route.page === 'reports' && !route.id) || (route.page === 'weekly' && !route.id)) return 'debates'
+  if (route.page === 'interviews' && !route.id) return 'interviews'
+  return null
+}
 
 const HOME_TITLE = '夹夹 · Agent 工程踩坑问答'
 const PAGE_TITLE: Partial<Record<Page, string>> = {
-  entry: '答案', qa: '原始讨论', community: '社区讨论', search: '搜索', login: '登录', account: '账号设置', bind: '绑定 QQ', trends: '讨论趋势',
+  library: '答案', entry: '答案', qa: '原始讨论', topics: '话题', interviews: '面经', reports: '周报', workspace: '工作台', community: '社区讨论', search: '搜索', login: '登录', account: '账号设置', bind: '绑定 QQ', trends: '讨论趋势',
   notfound: '找不到页面', picks: '推荐', about: '关于夹夹', contributor: '贡献者', updates: '更新公告', profile: '我的画像', weekly: '每周精选', ideas: '点子墙', mcp: '接入 MCP',
 }
 /** The browser tab. Home keeps the site title; every other page names itself, including 讨论趋势 (#545).

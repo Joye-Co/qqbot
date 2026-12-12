@@ -1,6 +1,5 @@
-/** Clicking 「登录」 reports login_cta_click before navigation (#497, #524). These ran on the guest homepage banner
- * until PR #1472 took it away (the home is the 问夹夹 box and the top bar already has 登录), so they now run on the
- * top-bar 登录 (`header`), which goes through the same LoginCtaLink and interceptLoginCta. */
+/** Clicking 「登录」 reports login_cta_click before navigation (#497, #524). They run on the sidebar 登录 (source `header`),
+ * which goes through the same LoginCtaLink and interceptLoginCta. */
 import { describe, test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -38,7 +37,7 @@ win.matchMedia = media as typeof win.matchMedia
 type Ev = { name: string; data: Record<string, unknown> }
 const seen: Ev[] = []
 g.umami = { track(name: string, data?: Record<string, unknown>) { seen.push({ name, data: data ?? {} }) } }
-g.fetch = () => { throw new Error('the top bar must not fetch') }
+g.fetch = () => { throw new Error('the signed-out sidebar must not fetch') }
 
 const EMAIL = 'reader@example.org'
 const QQ = '10001'
@@ -57,13 +56,16 @@ const { createRoot } = await import('react-dom/client')
 const { setUsageAdmin } = await vite.ssrLoadModule('/src/public/is-admin.ts') as {
   setUsageAdmin: (value: unknown, isReady: boolean) => void
 }
-type HeaderProps = { viewer: string; links: { label: string; href: string }[]; showAction?: boolean; actionHref?: string; searchHref: null }
-const { SiteHeader } = await vite.ssrLoadModule('/src/components/site/SiteHeader.tsx') as {
-  SiteHeader: (props: HeaderProps) => unknown
-}
-const header = (viewer: string, showAction = true): HeaderProps => ({
-  viewer, links: [{ label: '精华', href: '/knowledge' }], showAction, actionHref: poisoned, searchHref: null,
+// The sidebar is the one place for 登录 on every width (the phone drawer is the same sidebar).
+type HeaderProps = { viewer: string; links?: { label: string; href: string }[]; showAction?: boolean; actionHref?: string; searchHref?: null }
+const { AppSidebar } = await vite.ssrLoadModule('/src/public/AppSidebar.tsx') as { AppSidebar: (props: Record<string, unknown>) => unknown }
+const sidebarAgent = { reset() {}, isAdmin: false, activity: 0, threadId: null }
+const Sidebar = (p: HeaderProps) => createElement(AppSidebar, {
+  links: p.links ?? [{ label: '知识库', href: '/entries' }], agent: sidebarAgent, signedIn: false, isAdmin: false, mcp: false, onSearch() {},
+  user: p.viewer === 'visitor' ? undefined : { name: 'r***@example.org', initial: 'R', note: '邮箱账号' },
+  loginHref: p.actionHref ?? '/login', showLogin: p.viewer === 'visitor' && p.showAction !== false,
 })
+const header = (viewer: string, showAction = true): HeaderProps => ({ viewer, showAction, actionHref: poisoned })
 const { interceptClicks, useLocationKey } = await vite.ssrLoadModule('/src/public/router.ts') as {
   interceptClicks: (event: MouseEvent) => void
   useLocationKey: () => string
@@ -76,7 +78,7 @@ const { interceptLoginCta } = await vite.ssrLoadModule('/src/public/login-cta.ts
 function RoutedHeader(props: HeaderProps) {
   const key = useLocationKey()
   if (key.startsWith('/login')) return createElement('p', null, '登录页')
-  return createElement(SiteHeader, props)
+  return Sidebar(props)
 }
 
 function loginLink() {
@@ -91,7 +93,7 @@ async function mount(viewer = 'visitor', showAction = true) {
   document.body.appendChild(host)
   const root = createRoot(host)
   await act(async () => {
-    root.render(createElement(SiteHeader, header(viewer, showAction)))
+    root.render(Sidebar(header(viewer, showAction)))
   })
   return { async unmount() { await act(async () => { root.unmount() }); host.remove() } }
 }

@@ -274,7 +274,7 @@ function Inbox() {
   const agent = useAgent()
   const [pages, setPages] = useState(1)
   const res = useResource<ThreadList>(agent?.available ? '/api/agent/threads?page=1' : null, { validate: hasItems, revision: agent?.activity ?? 0 })
-  if (agent && agentOffersRetry(agent.status)) return <InboxUnreachable onOpen={() => { report(agentEntryEvent('收件箱', agent.isAdmin)); agent.setOpen(true) }} />
+  if (agent && agentOffersRetry(agent.status)) return <InboxUnreachable onOpen={() => { report(agentEntryEvent('收件箱', agent.isAdmin)); agent.ask('') }} />
   if (!agent?.available || res.error) return null
   const total = res.data?.total ?? 0, size = res.data?.pageSize ?? 20, unread = res.data?.unread ?? 0
   return (
@@ -289,7 +289,7 @@ function Inbox() {
       <Loaded res={res} skeleton={2}>
         {res.data?.items.length ? (
           <div className="flex flex-col rounded-[22px] border bg-card px-3 py-2">
-            {res.data.items.map(t => <ThreadRow key={t.id} t={t} readOnly={readOnlyThread(t.id, agent.qqPrivateOff)} current={agent.open && agent.threadId === t.id} onOpen={() => { report(agentEntryEvent('对话列表', agent.isAdmin)); void agent.openThread(t) }} />)}
+            {res.data.items.map(t => <ThreadRow key={t.id} t={t} readOnly={readOnlyThread(t.id, agent.qqPrivateOff)} current={agent.threadId === t.id} onOpen={() => { report(agentEntryEvent('对话列表', agent.isAdmin)); void agent.openThread(t) }} />)}
             {Array.from({ length: pages - 1 }, (_, i) => <MoreThreads key={i + 2} page={i + 2} />)}
           </div>
         ) : (
@@ -324,7 +324,7 @@ function InboxUnreachable({ onOpen }: { onOpen: () => void }) {
 function MoreThreads({ page }: { page: number }) {
   const agent = useAgent()
   const res = useResource<ThreadList>(`/api/agent/threads?page=${page}`, { validate: hasItems, revision: agent?.activity ?? 0 })
-  return <>{res.data?.items.map(t => <ThreadRow key={t.id} t={t} readOnly={readOnlyThread(t.id, !!agent?.qqPrivateOff)} current={!!agent?.open && agent.threadId === t.id} onOpen={() => { if (agent) report(agentEntryEvent('对话列表', agent.isAdmin)); void agent?.openThread(t) }} />)}</>
+  return <>{res.data?.items.map(t => <ThreadRow key={t.id} t={t} readOnly={readOnlyThread(t.id, !!agent?.qqPrivateOff)} current={agent?.threadId === t.id} onOpen={() => { if (agent) report(agentEntryEvent('对话列表', agent.isAdmin)); void agent?.openThread(t) }} />)}</>
 }
 
 /** `readOnly` (#901): the QQ thread while QQ private chat is off. It still opens, to read. */
