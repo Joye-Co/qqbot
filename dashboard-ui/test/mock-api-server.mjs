@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { MCP_MINUTE_LIMIT, PLANS, nextResetAt } from '../../gateway/worker/mcp-quota.js'
 import { legacyQaId, legacyQaPathId, parseQaPermalink, qaCanonicalPath, qaRedirectTarget } from '../../gateway/lib/qa-permalink.js'
+import { SANDBOX_FRAME_HEADERS, SANDBOX_FRAME_HTML, SANDBOX_FRAME_PATH } from '../../gateway/lib/sandbox-frame.js'
 import { syntheticModelMetrics } from '../src/admin/model-metrics.ts'
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, arg, i, all) => (arg.startsWith('--') ? [...pairs, [arg.slice(2), all[i + 1]]] : pairs), []))
@@ -389,9 +390,7 @@ function agentAnswer(message, origin, refs) {
 }
 // #901: `qqPrivateOff` (POST /__mock/viewer {qqPrivateOff: true}, or `--qq-private-off on` for every viewer) marks QQ
 // private chat as off, so the page shows the QQ thread read-only. Left out otherwise, as before.
-// #1393: `--copilotkit on` stands for COPILOTKIT_AT_EDGE=1: quota says so and the panel asks through the runtime below.
-const COPILOTKIT = args.copilotkit === 'on'
-function agentQuota() { const t = COPILOTKIT ? { copilotkit: true } : {}; return viewer.signedIn ? { tier: 'account', limit: agent.limit, remaining: Math.max(0, agent.limit - agent.used), ...(viewer.qqPrivateOff && { qqPrivateOff: true }), ...t } : { tier: 'guest', limit: 1, remaining: agent.guestUsed ? 0 : 1, ...t } }
+function agentQuota() { return viewer.signedIn ? { tier: 'account', limit: agent.limit, remaining: Math.max(0, agent.limit - agent.used), ...(viewer.qqPrivateOff && { qqPrivateOff: true }) } : { tier: 'guest', limit: 1, remaining: agent.guestUsed ? 0 : 1 } }
 // Threads (#296): each conversation of a signed-in viewer, plus the fixed "qq" thread for members,
 // which starts with two synthetic turns and has no read mark (#1004). Web threads can be deleted (#225).
 let threads = []
@@ -485,7 +484,7 @@ async function agentChat(req, res, body) {
   }
   res.end()
 }
-// #1393: the AG-UI face of the same fake agent, so the CopilotKit panel can be run offline. It follows the contract of #1418
+// #1393: the AG-UI face of the same fake agent, the fallback endpoint while /api/agent/run is not deployed. It follows the contract of #1418
 // : RUN_STARTED, STEP_STARTED, TEXT_MESSAGE_*, MESSAGES_SNAPSHOT (replace), STATE_SNAPSHOT and
 // RUN_FINISHED with the old `done` fields in `result` (the d1 thread as `jiajiaThreadId`), or RUN_ERROR with a stable code.
 // Refusals stay plain JSON with a non-2xx status, as on the SSE route. The d1 thread comes in as `state.jiajiaThreadId`.
@@ -496,15 +495,12 @@ const cardCalls = () => {
   const topic = dataset.topics?.[0]
   return [...(qa ? [['show_answer_card', { qaId: qa.id }]] : []), ...(topic ? [['show_topic_card', { topicId: topic.id }]] : [])]
 }
-// #1391: the CopilotKit runtime's routes, as gateway/worker/copilot-runtime.js answers them (captured from @copilotkit/runtime 1.83.0).
-const COPILOT_RUNTIME_PATH = '/api/agent/ag-ui/copilotkit'
-const COPILOT_INFO = { version: '1.83.0', agents: { default: { name: 'default', description: '' } }, audioFileTranscriptionEnabled: false, mode: 'sse', threadEndpoints: { list: false, inspect: false, mutations: false, realtimeMetadata: false }, suggestions: true, a2uiEnabled: false, openGenerativeUIEnabled: false, telemetryDisabled: true }
 const AGUI_CODES = { login: 'login_required', quota: 'quota_exceeded', refused: 'content_refused', busy: 'busy', invalid: 'invalid_request', not_found: 'not_found', aborted: 'aborted', timeout: 'timeout' }
-async function agentAgui(req, res, input) {
+async function agentAgui(req, res, input, { headSent = false } = {}) {
   const last = [...(input.messages ?? [])].reverse().find(m => m.role === 'user')
   const fp = input.forwardedProps ?? {}
   const chatThreadId = typeof input.state?.jiajiaThreadId === 'string' ? input.state.jiajiaThreadId : ''
-  const body = { message: typeof last?.content === 'string' ? last.content : '', ...(chatThreadId ? { threadId: chatThreadId } : {}), ...(fp.context && { context: fp.context }) }
+  const body = { message: typeof last?.content === 'string' ? last.content : '', ...(chatThreadId ? { threadId: chatThreadId } : {}), ...(fp.context && { context: fp.context }), ...(Array.isArray(fp.sources) && { sources: fp.sources }) }
   const runId = crypto.randomUUID(), messageId = crypto.randomUUID()
   let open = false, ended = false, started = false, step = null
   const send = ev => res.write(`data: ${JSON.stringify(ev)}\n\n`)
@@ -513,7 +509,7 @@ async function agentAgui(req, res, input) {
   const proxy = Object.create(res)
   // The real endpoint answers quota / login / not-found as HTTP 200 + RUN_ERROR (stable code + message), not as a 4xx.
   let refused = false
-  proxy.writeHead = () => { res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store' }) }
+  proxy.writeHead = () => { if (!headSent) res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store' }) }
   const sseHead = proxy.writeHead
   proxy.write = chunk => {
     const [, name, data] = String(chunk).match(/^event: (\w+)\ndata: (.*)\n\n$/s) ?? []
@@ -539,6 +535,33 @@ async function agentAgui(req, res, input) {
     res.end()
   }
   return agentChat(req, proxy, body)
+}
+// The native AG-UI run (#73/#74): the same fake agent, with thinking, a knowledge-base lookup as a live tool step and, when the
+// question asks for one (「模拟交互视图」), an interactive view for the canvas. Synthetic data only.
+const DEMO_VIEW = '<!doctype html><html><body style="font-family:var(--font-sans);padding:20px"><h2 style="margin:0 0 12px">选型对比（合成示例）</h2><table style="border-collapse:collapse;width:100%"><tr><th style="text-align:left;border-bottom:1px solid var(--color-border-primary);padding:6px">方案</th><th style="text-align:left;border-bottom:1px solid var(--color-border-primary);padding:6px">群里踩过的坑</th></tr><tr><td style="padding:6px">单 agent + 工具</td><td style="padding:6px">上下文膨胀</td></tr><tr><td style="padding:6px">多 agent 编排</td><td style="padding:6px">交接丢信息</td></tr></table><button id="b" style="margin-top:16px;padding:8px 14px;border-radius:10px;border:1px solid var(--color-border-primary);background:var(--color-background-secondary);color:var(--color-text-primary)">点我计数</button> <span id="n">0</span><script>var n=0;document.getElementById("b").onclick=function(){n++;document.getElementById("n").textContent=n}</script></body></html>'
+async function agentRun(req, res, input) {
+  const last = [...(input.messages ?? [])].reverse().find(m => m.role === 'user')
+  const question = typeof last?.content === 'string' ? last.content : ''
+  const runId = crypto.randomUUID(), messageId = crypto.randomUUID()
+  const send = ev => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`) }
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+  res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store' })
+  send({ type: 'RUN_STARTED', threadId: input.threadId, runId })
+  send({ type: 'THINKING_START' }); send({ type: 'THINKING_TEXT_MESSAGE_START' })
+  for (const part of ['先拆问题：', '用户关心的是工程取舍。', '先查群里整理好的答案，', '再看有没有反面结论。']) { send({ type: 'THINKING_TEXT_MESSAGE_CONTENT', delta: part }); await wait(180) }
+  send({ type: 'THINKING_TEXT_MESSAGE_END' }); send({ type: 'THINKING_END' })
+  send({ type: 'TOOL_CALL_START', toolCallId: 'kb-1', toolCallName: 'search_knowledge', parentMessageId: messageId })
+  send({ type: 'TOOL_CALL_ARGS', toolCallId: 'kb-1', delta: JSON.stringify({ q: [...question].slice(0, 20).join('') }) })
+  send({ type: 'TOOL_CALL_END', toolCallId: 'kb-1' }); await wait(500)
+  send({ type: 'TOOL_CALL_RESULT', toolCallId: 'kb-1', messageId, content: JSON.stringify({ hits: 2 }) })
+  if (question.includes('模拟交互视图')) {
+    send({ type: 'TOOL_CALL_START', toolCallId: 'view-1', toolCallName: 'render_interactive_view', parentMessageId: messageId })
+    send({ type: 'TOOL_CALL_END', toolCallId: 'view-1' }); await wait(300)
+    send({ type: 'TOOL_CALL_RESULT', toolCallId: 'view-1', messageId, content: 'ok' })
+    send({ type: 'ACTIVITY_SNAPSHOT', messageId: 'view-1', activityType: 'interactive_view', content: { title: '选型对比（合成示例）', html: DEMO_VIEW }, replace: true })
+  }
+  // The rest is the AG-UI face of the same fake agent; its head is already out.
+  return agentAgui(req, res, input, { headSent: true })
 }
 const QQ_PRIVATE_OFF = args['qq-private-off'] === 'on'
 const viewer = { signedIn: false, bound: false, inGroup: false, boundAt: null, checkedAt: null, pendingAt: 0, silent: false, qqPrivateOff: QQ_PRIVATE_OFF, events: [] }
@@ -1342,9 +1365,7 @@ http.createServer(async (req, res) => {
     }
     if (url.pathname === '/api/agent/chat' && req.method === 'POST') return agentChat(req, res, JSON.parse(await readBody(req) || '{}'))
     if (url.pathname === '/api/agent/ag-ui' && req.method === 'POST') return agentAgui(req, res, JSON.parse(await readBody(req) || '{}'))
-    if (COPILOTKIT && url.pathname === `${COPILOT_RUNTIME_PATH}/info`) { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify(COPILOT_INFO)) }
-    if (COPILOTKIT && url.pathname === `${COPILOT_RUNTIME_PATH}/agent/default/run` && req.method === 'POST') return agentAgui(req, res, JSON.parse(await readBody(req) || '{}'))
-    if (COPILOTKIT && url.pathname.startsWith(`${COPILOT_RUNTIME_PATH}/agent/default/stop/`) && req.method === 'POST') { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ stopped: false })) }
+    if (url.pathname === '/api/agent/run' && req.method === 'POST') return agentRun(req, res, JSON.parse(await readBody(req) || '{}'))
     if (url.pathname === '/api/support/reports' && req.method === 'GET') {
       const send = (status, payload) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify(payload)) }
       if (!authed || p.get('scope') !== 'admin') return send(401, { error: '未登录' })
@@ -1392,6 +1413,8 @@ http.createServer(async (req, res) => {
     const target = qaRedirectTarget(url.pathname, url.search, canonical)
     if (target) { res.writeHead(301, { Location: target, 'Cache-Control': 'no-store' }); return res.end() }
   }
+  // The canvas sandbox proxy, with the same headers the gateway sends.
+  if (url.pathname === SANDBOX_FRAME_PATH) { res.writeHead(200, Object.fromEntries([['Content-Type', 'text/html; charset=utf-8'], ...SANDBOX_FRAME_HEADERS])); return res.end(SANDBOX_FRAME_HTML) }
   const file = path.join(dist, url.pathname)
   const target = file.startsWith(dist + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile() ? file : path.join(dist, 'index.html')
   const type = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' }[path.extname(target)] ?? 'application/octet-stream'

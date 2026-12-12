@@ -1,4 +1,4 @@
-// 空栏目收起。
+// 空栏目收起：知识库里 0 条内容的 Tab 不显示。
 // 面经看公开列表的 total；周报看日期最新的一篇是否落在 14 个 UTC 日以内。
 // 加载中或请求失败按收起。?nav=full 只在 /api/public/meta 的 environment 为 staging 时强制展开。
 
@@ -65,20 +65,4 @@ export function sectionOpen(input: {
 }): SectionOpen {
   if (forceFullNav(input.search, input.environment)) return { interviews: true, reports: true }
   return { interviews: interviewsOpen(input.interviews), reports: weeklyOpen(input.reports, input.now) }
-}
-
-const COLLAPSIBLE: Record<string, keyof SectionOpen> = { '/interviews': 'interviews', '/reports': 'reports' }
-
-export function partitionNav<T extends { href: string }>(links: readonly T[], open: SectionOpen): { primary: T[]; more: T[] } {
-  const primary: T[] = [], more: T[] = []
-  for (const link of links) {
-    const key = COLLAPSIBLE[link.href.split('?')[0]]
-    ;(key && !open[key] ? more : primary).push(link)
-  }
-  return { primary, more }
-}
-
-/** Home renders one card per open section, and nothing at all when both are collapsed. */
-export function visibleHomeBlocks(open: SectionOpen): Array<'interviews' | 'reports'> {
-  return (['interviews', 'reports'] as const).filter(key => open[key])
 }

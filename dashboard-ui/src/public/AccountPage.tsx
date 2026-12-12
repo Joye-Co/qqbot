@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Check, ChevronDown, Lock, LogOut, Monitor, Moon, PanelLeft, PanelTop, Sun, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, Lock, LogOut, Monitor, Moon, Sun, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useTheme } from '@/theme'
 import { navigate } from './router'
-import { setNavLayout, useNavLayout } from './layout-pref'
 import { hasItems } from '@/api'
 import { useResource } from '@/use-resource'
 import { accountChanged, authPost, BINDING_OPEN, useAccount, useBindingHistory, useQqBinding } from './use-account'
@@ -177,7 +176,6 @@ function WebThreads({ className }: { className: string }) {
 
 function Appearance({ className }: { className: string }) {
   const { theme, setTheme } = useTheme()
-  const layout = useNavLayout()
   const option = (on: boolean) => `flex h-11 items-center gap-2 rounded-xl border px-4 text-[15px] ${on ? 'border-primary bg-primary text-primary-foreground' : 'hover:border-foreground/30'}`
   return (
     <section className={className}>
@@ -186,11 +184,6 @@ function Appearance({ className }: { className: string }) {
         <div role="radiogroup" aria-label="主题" className="flex flex-wrap gap-2">
           {([['light', '浅色', Sun], ['dark', '深色', Moon], ['system', '跟随系统', Monitor]] as const).map(([value, label, Icon]) => (
             <button key={value} type="button" role="radio" aria-checked={theme === value} onClick={() => setTheme(value)} className={option(theme === value)}><Icon className="size-4" />{label}</button>
-          ))}
-        </div>
-        <div role="radiogroup" aria-label="导航位置" className="flex flex-wrap gap-2">
-          {([['top', '顶栏', PanelTop], ['side', '侧栏', PanelLeft]] as const).map(([value, label, Icon]) => (
-            <button key={value} type="button" role="radio" aria-checked={layout === value} onClick={() => setNavLayout(value)} className={option(layout === value)}><Icon className="size-4" />{label}</button>
           ))}
         </div>
       </div>

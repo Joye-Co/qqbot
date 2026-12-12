@@ -42,16 +42,19 @@ const events: { name: string; data: Record<string, unknown> }[] = []
 g.umami = { track: (name: string, data: Record<string, unknown> = {}) => { events.push({ name, data: { ...data } }) } }
 g.fetch = (async (url: string, init?: RequestInit) => {
   const target = String(url)
-  if (target.includes('/api/agent/quota')) return Response.json({ tier: 'account', limit: 20, remaining: 19, copilotkit: false })
+  if (target.includes('/api/agent/quota')) return Response.json({ tier: 'account', limit: 20, remaining: 19 })
   if (target.includes('/api/agent/stop')) return Response.json({ ok: true, stopped: true })
-  if (target.includes('/api/agent/chat')) {
-    const body = JSON.parse(String(init?.body)) as { message?: string; threadId?: string }
+  if (target.includes('/api/agent/run')) {
+    const input = JSON.parse(String(init?.body)) as { messages: { content: string }[]; state?: { jiajiaThreadId?: string } }
+    const body = { message: input.messages.at(-1)?.content, ...(input.state?.jiajiaThreadId ? { threadId: input.state.jiajiaThreadId } : {}) }
     let finish!: Held['finish']
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
         const enc = new TextEncoder()
         finish = (text, threadId) => {
-          controller.enqueue(enc.encode(`event: done\ndata: ${JSON.stringify({ text, threadId, remaining: 18, turnId: 'turn-1', retrieved: 0 })}\n\n`))
+          const frame = (ev: Record<string, unknown>) => enc.encode(`data: ${JSON.stringify(ev)}\n\n`)
+          controller.enqueue(frame({ type: 'TEXT_MESSAGE_CONTENT', delta: text }))
+          controller.enqueue(frame({ type: 'RUN_FINISHED', result: { jiajiaThreadId: threadId, remaining: 18, turnId: 'turn-1', retrieved: 0 } }))
           controller.close()
         }
       },
@@ -79,9 +82,8 @@ const { AgentPanel } = await vite.ssrLoadModule('/src/public/AgentPanel.tsx') as
 }
 
 function Probe({ signedIn, page, accountId }: { signedIn: boolean; page: string; accountId: string }) {
-  const agent = useAgentChat(signedIn, signedIn ? 'email' : undefined, false, page, accountId)
+  const agent = useAgentChat(signedIn, signedIn ? 'email' : undefined, false, accountId)
   return createElement('div', null,
-    createElement('span', { id: 'open', 'data-open': agent.open ? '1' : '0' }),
     createElement('span', { id: 'thread', 'data-thread': agent.threadId ?? '' }),
     createElement('button', { type: 'button', id: 'ask', onClick: () => void agent.send('同样的问题') }, 'ask'),
     createElement('button', { type: 'button', id: 'other', onClick: () => void agent.send('另一句') }, 'other'),
@@ -117,7 +119,6 @@ const press = async (label: string) => {
   await flush()
 }
 const text = () => document.body.textContent ?? ''
-const open = () => document.getElementById('open')?.getAttribute('data-open')
 const thread = () => document.getElementById('thread')?.getAttribute('data-thread')
 
 async function mount() {
@@ -140,7 +141,6 @@ describe('repeat ask (#1709)', { concurrency: 1 }, () => {
     assert.equal(held[0].body.threadId, undefined, 'a new conversation does not send an id')
     assert.match(text(), /同样的问题/)
     await click('to-workspace')
-    assert.equal(open(), '1', 'leaving the home page keeps the conversation open')
     assert.match(text(), /同样的问题/)
     held[0].finish('这是第一次的回答', 'thread-new')
     await flush()

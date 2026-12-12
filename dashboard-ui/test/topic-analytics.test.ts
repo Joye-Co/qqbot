@@ -136,7 +136,7 @@ test('only a content open carries a topic slug, and no event has more than seven
     topicItemOpenEvent({ topic: 'models', kind: '精华', isPick: true, rank: 1, title: '拆分', category: '方法' }, true),
     navClickEvent('话题', 'sidebar', true),
   ]) fieldsOk(event)
-  assert.equal(navClickEvent('知识库', 'sidebar'), null)
+  assert.equal(navClickEvent('不存在的栏目', 'sidebar'), null)
 })
 
 test('data-topic-track clicks use the same events', () => {
@@ -150,13 +150,8 @@ test('data-topic-track clicks use the same events', () => {
 
 test('nav reports the topic list, and the library folder card does not', () => {
   const read = (file: string) => fs.readFileSync(path.join(import.meta.dirname, file), 'utf8')
-  const header = read('../src/components/site/SiteHeader.tsx')
-  const side = read('../src/components/site/SiteSidebar.tsx')
-  const drawer = read('../src/components/site/NavDrawer.tsx')
-  for (const source of [header, side]) assert.match(source, /topicListViewForHref\([^)]*'desktop'/)
-  assert.match(drawer, /topicListViewForHref\(href, 'mobile'/)
-  assert.match(header, /go\(link\.label, link\.href\)/)
-  assert.match(drawer, /onChoose\(node\.label, node\.href\)/)
+  // The topic list is reached from the knowledge base's 专题路线 tab.
+  assert.match(read('../src/public/ExploreTabs.tsx'), /topicListViewForHref\(t\.href, matchMedia\('\(min-width: 1024px\)'\)\.matches \? 'desktop' : 'mobile'/)
   assert.match(read('../src/public/EntryPage.tsx'), /topic: entry\.topic\?\.id/)
   const folder = read('../src/public/TopicFolder.tsx')
   assert.match(folder, /href=\{topicHref\(topic\.id\)\}/)
@@ -178,8 +173,6 @@ test('folder links and folder rows carry data-topic-track, so topic_open and top
   // #905: every folder row is an answer. The kind is the fixed event value 条目; is_pick is the 推荐 mark.
   assert.match(page, /topicItemTrack\(\{ topic, kind: '条目', isPick: entry\.featured, rank/)
   assert.match(page, /rank=\{i \+ 1\}/)
-  // #900 removed the home 热门话题 block; `home_hot` stays a valid `from` value, nothing sends it.
-  assert.doesNotMatch(read('../src/public/HomePage.tsx'), /topicOpenTrack\(/)
   const qa = read('../src/public/QaPage.tsx')
   assert.match(qa, /topicOpenTrack\(item\.topic\.slug, 'qa_card'\)/)
   assert.match(qa, /topicOpenTrack\(qa\.topic\.slug, 'breadcrumb'\)/)

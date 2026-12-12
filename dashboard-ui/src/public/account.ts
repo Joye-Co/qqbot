@@ -1,6 +1,5 @@
 // Pure rules for the login and account pages (#225); unit-tested.
 import { isAdminPath } from '../adminPath.ts'
-import { isVisitorHome } from './route.ts'
 
 export type AccountState = 'in' | 'out' | 'off' | 'unknown'
 /** From GET /api/auth/me: 200 signed in, 200 `{ loggedIn: false }` or 401 signed out, 404 accounts switched off. */
@@ -37,17 +36,14 @@ export function accountFromMe(status: number, body: unknown): { state: AccountSt
 }
 
 /** Where to go after login: a same-site path only, never back to /login and never the admin shell.
- * The visitor homepage is not the signed-in home (#544): an older account opens /home and sees
- * 「欢迎回来」; a new account sees the checklist. `/?view=qa` and `/?view=reports` stay. */
+ * Without one, the workspace at `/`, where the conversation the visitor started carries on. */
 export function safeNext(next: string | null | undefined): string {
-  if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return '/home'
+  if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return '/'
   const hashAt = next.indexOf('#')
   const beforeHash = hashAt === -1 ? next : next.slice(0, hashAt)
   const queryAt = beforeHash.indexOf('?')
   const path = queryAt === -1 ? beforeHash : beforeHash.slice(0, queryAt)
-  if (path === '/login' || isAdminPath(path)) return '/home'
-  if (isVisitorHome(path, queryAt === -1 ? '' : beforeHash.slice(queryAt))) return '/home'
-  return next
+  return path === '/login' || isAdminPath(path) ? '/' : next
 }
 
 /** After login: the OAuth consent page (#1297) is answered by the Worker, not the single-page app, so it needs a full page load. */

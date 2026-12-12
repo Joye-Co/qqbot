@@ -26,12 +26,13 @@ import { legacyTopicLocation, parseTopicPage, serveTopicPage } from "./page-topi
 import { isLegacyKnowledgePath, redirectLegacyKnowledge } from "./legacy-knowledge.js";
 import { RELEASE_ANNOUNCE_PATH } from "../../src/release-announcement-protocol.js";
 import { subscriptionMailOn } from "./mail-switch.js";
+import { SANDBOX_FRAME_HEADERS, SANDBOX_FRAME_PATH, serveSandboxFrame } from "../lib/sandbox-frame.js";
 
 const ROOT_FILES = new Set(["/robots.txt", ...SITE_FILES.map((name) => `/${name}`)]);
 const HASHED_ASSET = /^\/assets\/[\w.-]+-[\w-]{8,}\.(?:js|css|woff2|svg)$/;
 // 浏览器看到的是这里的 CSP，源站那份会被盖掉。font-src 的 data: 和 Insights 两个主机不要改成 * 或按协议放行。
 const SECURITY = [
-  ["Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"],
+  ["Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"],
   ["X-Content-Type-Options", "nosniff"],
   ["X-Frame-Options", "DENY"],
   ["Referrer-Policy", "no-referrer"],
@@ -58,6 +59,8 @@ export const HEADER_RULES = [
   { source: "/oauth/:path*", match: (p) => p.startsWith("/oauth/"), headers: [["Cache-Control", "no-store"], ["X-Robots-Tag", "noindex"]] },
   // #1619: skill files are the same bytes for every client. The first rule's max-age=0 would undo the handler.
   { source: "/.well-known/agent-skills/:path*", match: (p) => p === "/.well-known/agent-skills" || p.startsWith("/.well-known/agent-skills/"), headers: [["Cache-Control", "public, max-age=300"]] },
+  // The sandbox proxy for model-made views and MCP Apps: its own CSP and framing rules replace the site's (lib/sandbox-frame.js).
+  { source: SANDBOX_FRAME_PATH, match: (p) => p === SANDBOX_FRAME_PATH, headers: SANDBOX_FRAME_HEADERS },
   // #1186: MCP answers are per request and never indexed, like the API.
   // The introduction page (#1188) is a public page and skips this rule; every other /mcp answer (POST, the 405 to an SSE
   // GET, the 404 while MCP is off) stays per request and unindexed.
@@ -412,6 +415,7 @@ export default {
     let res;
     // #869: a cloud group's release note from the production bot, forwarded to the group Worker. Unset key is 404.
     if (pathname === RELEASE_ANNOUNCE_PATH) res = await (await import("./release-announce.js")).handleReleaseAnnounce(request, env);
+    else if (pathname === SANDBOX_FRAME_PATH) res = serveSandboxFrame(request);
     // #1132: which commit and Worker version answered.
     else if (pathname === "/api/version" && ["GET", "HEAD"].includes(request.method)) res = await (await import("./version.js")).handleVersion(request, env);
     else if (pathname === "/api/internal" || pathname.startsWith("/api/internal/")) res = text(404, "not found");

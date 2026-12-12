@@ -128,7 +128,7 @@ async function startChrome(bin: string, dir: string) {
 const QA = '/qa/d50104aa-x'
 // [route, selector, label]: each target's tap area is checked 20px above, below, left and right of its centre.
 const TARGETS: [string, string, string][] = [
-  ['/', 'footer nav a', '页脚链接'],
+  ['/entries', 'footer nav a', '页脚链接'],
   [QA, 'nav[aria-label="面包屑"] a', '问答面包屑'],
   [QA, 'section[aria-label="原始讨论内容"] .sticky a', '← 列表'],
   [QA, 'section[aria-label="原始讨论内容"] button.text-link', '只看 TA 的提问'],

@@ -1,7 +1,7 @@
 /** #1489: the pinned 赞/踩 row of the newest answer must not hide the end of the answer. Measured in real Chrome, because
  * the overlap only exists in a real layout. Where the answer ends (its bubble's bottom edge reaches the bottom of the
- * screen, or of the panel's list) and at the very end of the scroll, the last paragraph stays above the row, with the
- * 点踩 reasons open too. At 390 (the /search page and the panel) and at 1280. */
+ * screen, or of the workspace's list) and at the very end of the scroll, the last paragraph stays above the row, with the
+ * 点踩 reasons open too. At 390 (the /search page and the workspace) and at 1280. */
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync } from 'node:fs'
@@ -19,7 +19,7 @@ type Spot = { clear: number; rowTop: number; rowBottom: number; bubbleBottom: nu
 /** Scrolls `scroller` (the page when null) so the bubble's bottom edge is at the scroller's bottom edge, or to the very end, and measures. */
 async function measure(page: Page, where: 'bubble-bottom' | 'end', inPanel: boolean): Promise<Spot> {
   return page.evaluate(({ where, inPanel }) => {
-    const panel = inPanel ? document.querySelector('aside[aria-label="问夹夹"]') : null
+    const panel = inPanel ? document.querySelector('section[aria-label="问夹夹"]') : null
     const scroller = panel ? panel.querySelector<HTMLElement>('.overflow-y-auto')! : null
     const bubble = [...document.querySelectorAll<HTMLElement>('.prose-roomy')].at(-1)!
     const row = document.querySelector<HTMLElement>('[data-feedback="latest"]')!
@@ -41,7 +41,7 @@ function check(spot: Spot, label: string) {
   assert.ok(spot.rowBottom <= spot.bubbleBottom + 1, `${label}: the row hangs ${(spot.rowBottom - spot.bubbleBottom).toFixed(1)}px below the answer`)
 }
 
-chromeLockedTest('固定的反馈行不盖住最新回答的最后一段（390 的搜索页和面板、1280）', 240_000, async () => {
+chromeLockedTest('固定的反馈行不盖住最新回答的最后一段（390 的搜索页和工作台、1280）', 240_000, async () => {
   const chromeBin = localChrome() ?? await downloadChrome()
   const apiPort = await freePort()
   const profile = mkdtempSync(path.join(tmpdir(), 'answer-feedback-layout-'))
@@ -80,24 +80,21 @@ chromeLockedTest('固定的反馈行不盖住最新回答的最后一段（390 �
       check(await measure(page, 'end', false), `${width} /search 滚到底`)
       await page.close()
 
-      // The panel: its own list scrolls. Open the 点踩 reasons too, which make the row taller.
+      // The workspace: its own list scrolls. Open the 点踩 reasons too, which make the row taller.
       await setViewer('email')
       const panelPage = await browser.newPage({ viewport: { width, height: 844 } })
-      // Not the home page: there 问夹夹 is the page itself and has no side panel.
-      await panelPage.goto(`${origin}/entries`)
-      await panelPage.waitForSelector('button[aria-label="打开问夹夹"]', { state: 'attached' })
-      // The header button, or the floating one from 1440: either opens the panel.
-      await panelPage.evaluate(() => [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '问夹夹' || b.getAttribute('aria-label') === '打开问夹夹')!.click())
+      await panelPage.goto(`${origin}/`)
+      await panelPage.locator('#agent-input').waitFor()
       await panelPage.locator('#agent-input').fill(LONG)
       await panelPage.keyboard.press('Enter')
       await panelPage.locator('[data-feedback="latest"]').waitFor({ timeout: 30_000 })
-      check(await measure(panelPage, 'bubble-bottom', true), `${width} 面板 回答结束处`)
-      check(await measure(panelPage, 'end', true), `${width} 面板 滚到底`)
+      check(await measure(panelPage, 'bubble-bottom', true), `${width} 工作台 回答结束处`)
+      check(await measure(panelPage, 'end', true), `${width} 工作台 滚到底`)
       await panelPage.locator('[data-feedback="latest"] button[aria-label="没用"]').click()
       await panelPage.locator('[data-feedback="latest"] [role="group"]').waitFor()
       await panelPage.waitForTimeout(200)
-      check(await measure(panelPage, 'bubble-bottom', true), `${width} 面板 点踩后 回答结束处`)
-      check(await measure(panelPage, 'end', true), `${width} 面板 点踩后 滚到底`)
+      check(await measure(panelPage, 'bubble-bottom', true), `${width} 工作台 点踩后 回答结束处`)
+      check(await measure(panelPage, 'end', true), `${width} 工作台 点踩后 滚到底`)
       await panelPage.close()
     }
   } finally {

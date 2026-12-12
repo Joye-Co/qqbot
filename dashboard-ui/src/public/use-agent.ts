@@ -3,19 +3,23 @@
 // reader's conversation is a thread (#296): the panel keeps the current thread's id, so follow-ups
 // land in it, and the workspace Inbox opens any thread here.
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import type { ToolCall } from './generative/tool-calls.ts'
+import { runParts, type RunParts } from './agui/reducer.ts'
+import { isCanvasKind } from './agui/events.ts'
+import { runAgent } from './agui/transport.ts'
+import { CANVAS_AUTO_OPEN_QUERY, openCanvas } from './canvas.ts'
+import { navigate } from './router.ts'
+import { parseRoute, threadHref } from './route.ts'
 import { useResource } from '@/use-resource'
-import { agentOffersRetry, agentStatus, conversationStaysOpen, deletedOpen, deletePath, hasReadMark, hideBindCode, isQuota, MAX_MESSAGE, nextAction, panelOpenAfterLoad, panelOpenAfterPageChange, qqPrivateOff, quotaHeldOnSend, readOnlyThread, sameQuestionAgain, sendBlocked, shownQuota, stopOnLeave, stopServerTurn, type NextChoice, type AgentContext, type AgentNotice, type AgentQuota, type RecentQuestion, type ThreadSummary, type ThreadTurn, type WaitPhase } from './agent'
+import { agentOffersRetry, agentStatus, deletedOpen, deletePath, hasReadMark, hideBindCode, isQuota, MAX_MESSAGE, nextAction, qqPrivateOff, quotaHeldOnSend, readOnlyThread, sameQuestionAgain, sendBlocked, shownQuota, stopOnLeave, stopServerTurn, type NextChoice, type AgentContext, type AgentNotice, type AgentQuota, type RecentQuestion, type ThreadSummary, type ThreadTurn, type WaitPhase } from './agent'
 import { answerIdentity, repeatAskEvent, report, runQuestionTracking, viewerTier, type AccountTier } from './analytics'
 import { nudgeTarget } from './answer-feedback'
 import { usageAdmin } from './is-admin.ts'
-import { copilotOverride, copilotWanted, pickTransport } from './agent-transport.ts'
 
-export type AgentMessage = { id: string; role: 'user' | 'agent'; text: string; state: 'streaming' | 'done' | 'stopped' | 'failed'; example?: string; nudge?: boolean; trackId?: string; fixed?: boolean; threadId?: string; phase?: WaitPhase; reason?: 'timeout'; startedAt?: number; /** #1394/#1395: card tool calls of this answer (AG-UI path only). */ toolCalls?: ToolCall[] }
+export type AgentMessage = { id: string; role: 'user' | 'agent'; text: string; state: 'streaming' | 'done' | 'stopped' | 'failed'; example?: string; nudge?: boolean; trackId?: string; fixed?: boolean; threadId?: string; phase?: WaitPhase; reason?: 'timeout'; startedAt?: number; /** Thinking, tool steps and activities of this answer. */ run?: RunParts }
 export type AgentApi = ReturnType<typeof useAgentChat>
 
 // Per-viewer conveniences only: the thread for this tab and the unsent question (it survives the login
-// round trip, which may open a new tab). Whether the panel is open does not (#545).
+// round trip, which may open a new tab).
 const THREAD = 'qqbot.agentThread', THREAD_ID = 'qqbot.agentThreadId', DRAFT = 'qqbot.agentDraft'
 const load = (storage: () => Storage, key: string) => { try { return storage().getItem(key) } catch { return null } }
 const save = (storage: () => Storage, key: string, value: string | null) => { try { if (value === null) storage().removeItem(key); else storage().setItem(key, value) } catch { /* storage blocked */ } }
@@ -32,9 +36,11 @@ const nextId = () => `${Date.now().toString(36)}-${(seq++).toString(36)}`
 /** A stored thread as panel messages, oldest first. */
 export const turnsToMessages = (turns: ThreadTurn[], threadId = ''): AgentMessage[] =>
   turns.flatMap(t => [{ id: `${t.id}-q`, role: 'user' as const, text: t.question, state: 'done' as const }, { id: `${t.id}-a`, role: 'agent' as const, text: t.answer, state: 'done' as const, trackId: t.id, threadId }])
+/** The conversation lives in the workspace: asking or opening a thread from any other page goes there. */
+const onWorkspace = () => typeof location === 'undefined' || parseRoute(location.pathname, location.search).page === 'home'
 const markRead = (id: string) => fetch(`/api/agent/threads/${encodeURIComponent(id)}/read`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {})
 
-export function useAgentChat(signedIn: boolean, accountTier?: AccountTier, isAdmin = false, routePage = '', accountId = '') {
+export function useAgentChat(signedIn: boolean, accountTier?: AccountTier, isAdmin = false, accountId = '') {
   const [quotaRev, setQuotaRev] = useState(0)
   // A failed quota read, including a 404 while the web agent is temporarily off, keeps the entry (#350).
   const quotaRes = useResource<AgentQuota>('/api/agent/quota', { validate: isQuota, revision: quotaRev * 2 + (signedIn ? 1 : 0) })
@@ -46,9 +52,6 @@ export function useAgentChat(signedIn: boolean, accountTier?: AccountTier, isAdm
   useEffect(() => {
     if (heldRemaining !== null && quotaRes.data && quotaRes.data.remaining <= heldRemaining) setHeldRemaining(null)
   }, [quotaRes.data, heldRemaining])
-  const [open, setOpenState] = useState(panelOpenAfterLoad)
-  // While 夹夹 is unreachable the panel only opens on request and never by default.
-  const [closedOpen, setClosedOpen] = useState(false)
   const [thread, setThread] = useState<AgentMessage[]>(restoreThread)
   const threadRef = useRef(thread)
   threadRef.current = thread
@@ -83,26 +86,13 @@ export function useAgentChat(signedIn: boolean, accountTier?: AccountTier, isAdm
   const setQueue = (text: string | null) => { queuedRef.current = text; setQueued(text) }
   // Enter pressed while one question already waits: the waiting one keeps its place and this one goes right after it.
   const laterRef = useRef<string | null>(null)
-  // #1393: AG-UI when the server offers the CopilotKit runtime (quota `copilotkit`) or this browser forced it; the old SSE
-  // route otherwise, and as the fallback. Decided per question, so a quota read that lands later still counts.
-  const [override] = useState(() => copilotOverride())
-  const copilot = copilotWanted(override, quotaRes.data)
-  const copilotRef = useRef(copilot)
-  copilotRef.current = copilot
-  const [streamChat] = useState(() => pickTransport(() => copilotRef.current))
   const wasSignedIn = useRef(signedIn)
-  const routeRef = useRef(routePage)
-  useEffect(() => {
-    const from = routeRef.current
-    if (from === routePage) return
-    routeRef.current = routePage
-    // The home page's conversation is the page. Leaving it must not hide the answer (#1709).
-    setOpenState(open => conversationStaysOpen(panelOpenAfterPageChange(open, from, routePage), from, routePage, threadRef.current.length > 0))
-    setClosedOpen(open => panelOpenAfterPageChange(open, from, routePage))
-  }, [routePage])
 
   const key = (c: AgentContext) => `${c.kind}:${c.id}`
-  const attached = page && key(page) !== dismissed ? page : null
+  // A page carried into the workspace ("带这篇问夹夹") stays attached after the reader leaves that page.
+  const [carried, setCarried] = useState<AgentContext | null>(null)
+  const about = page ?? carried
+  const attached = about && key(about) !== dismissed ? about : null
   const readOnly = readOnlyThread(threadId, qqOff)
   useEffect(() => { save(session, THREAD, thread.length ? JSON.stringify(thread.slice(-40)) : null) }, [thread])
   const setThreadId = useCallback((id: string | null) => { threadIdRef.current = id; setThreadIdState(id); save(session, THREAD_ID, id) }, [])
@@ -135,10 +125,6 @@ export function useAgentChat(signedIn: boolean, accountTier?: AccountTier, isAdm
     latestAsk.current = { text: ask.text, at: ask.at, accountKey: accountId, answerId: ask.answerId }
   }, [signedIn, accountId, setThreadId])
 
-  const setOpen = useCallback((value: boolean) => {
-    if (status !== 'on') { setClosedOpen(value); return }
-    setOpenState(value)
-  }, [status])
   const setDraft = useCallback((value: string) => { setDraftState(value); save(local, DRAFT, value || null) }, [])
   const sendRef = useRef<(raw?: string, choice?: NextChoice, stopFirst?: boolean, bypassRepeat?: boolean) => Promise<void>>(async () => {})
   const draftRef = useRef(draft)
@@ -190,7 +176,7 @@ export function useAgentChat(signedIn: boolean, accountTier?: AccountTier, isAdm
     stopping.current = null
     const question: AgentMessage = { id: nextId(), role: 'user', text, state: 'done' }
     const answer: AgentMessage = { id: nextId(), role: 'agent', text: '', state: 'streaming', phase: 'thinking', startedAt: Date.now() }
-    setNotice(null); setDraft(''); setOpen(true); setHeldRemaining(quotaHeldOnSend(quotaRes.data ?? null)); const nudgeId = nudgeTarget(thread, text)
+    setNotice(null); setDraft(''); setHeldRemaining(quotaHeldOnSend(quotaRes.data ?? null)); const nudgeId = nudgeTarget(thread, text)
     setThread(t => {
       const next = [...(nudgeId ? t.map(m => m.id === nudgeId ? { ...m, nudge: true } : m) : t), question, answer]
       threadRef.current = next
@@ -204,8 +190,17 @@ export function useAgentChat(signedIn: boolean, accountTier?: AccountTier, isAdm
     // Read the id now, not from the render that created send: the previous answer may have just stored it (#1709).
     const liveThread = signedInRef.current ? threadIdRef.current : null
     const knownThread = liveThread ?? ''
+    const shownCanvas = new Set<string>()
     const out = await runQuestionTracking(
-      streamChat(text, { context: attached, threadId: liveThread, turnId: ownTurn }, controller.signal, (shown, phase) => update(answer.id, { text: shown, phase: phase ?? undefined })),
+      runAgent(text, { context: attached, threadId: liveThread, turnId: ownTurn }, controller.signal, (run, phase) => {
+        update(answer.id, { text: run.text, phase: phase ?? undefined, run: runParts(run) })
+        // An interactive view or MCP App opens the canvas once, where it fits beside the conversation.
+        for (const activity of run.activities) {
+          if (!isCanvasKind(activity.kind) || shownCanvas.has(activity.id)) continue
+          shownCanvas.add(activity.id)
+          if (typeof matchMedia === 'function' && matchMedia(CANVAS_AUTO_OPEN_QUERY).matches) openCanvas(activity)
+        }
+      }),
       viewerTier(signedIn, accountTier), text, report,
       { isAdmin: () => usageAdmin(), origin: typeof location !== 'undefined' ? location.origin : '', threadId: knownThread, messageId: answer.id },
     )
@@ -225,7 +220,7 @@ export function useAgentChat(signedIn: boolean, accountTier?: AccountTier, isAdm
     } else {
       const tracked = answerIdentity({ threadId: out.threadId || knownThread, messageId: answer.id, turnId: out.turnId })
       if (out.fixed) update(question.id, { text: hideBindCode(text) })
-      update(answer.id, { text: out.text, state: out.status, ...(out.fixed ? { fixed: true } : {}), trackId: tracked.message_id, threadId: tracked.thread_id, phase: undefined, ...(out.reason ? { reason: out.reason } : {}), ...(out.status === 'done' && out.toolCalls?.length ? { toolCalls: out.toolCalls } : {}) })
+      update(answer.id, { text: out.text, state: out.status, ...(out.fixed ? { fixed: true } : {}), trackId: tracked.message_id, threadId: tracked.thread_id, phase: undefined, ...(out.reason ? { reason: out.reason } : {}), ...(out.run ? { run: out.run } : {}) })
       if (out.status === 'done' && out.text) {
         const key = signedInRef.current ? accountIdRef.current : ''
         const asked = { text, at: Date.now(), answerId: answer.id }
@@ -269,11 +264,12 @@ export function useAgentChat(signedIn: boolean, accountTier?: AccountTier, isAdm
     void send(text)
   }
   /** 新对话: the next question starts a new thread with its own memory. */
-  const reset = () => { if (abort.current) void stopRunning(); laterRef.current = null; setQueue(null); threadRef.current = []; setThread([]); setThreadId(null); setTitle(''); setNotice(null); repeatRef.current = null; setRepeat(null) }
+  const reset = () => { if (abort.current) void stopRunning(); setCarried(null); laterRef.current = null; setQueue(null); threadRef.current = []; setThread([]); setThreadId(null); setTitle(''); setNotice(null); repeatRef.current = null; setRepeat(null) }
   /** Open one of the reader's threads in the panel (from the Inbox), and mark a web thread read. */
   const openThread = async (summary: Pick<ThreadSummary, 'id' | 'title'>) => {
     if (busy) return
-    setOpen(true); setNotice(null); setThreadId(summary.id); setTitle(summary.title); setThread([])
+    setNotice(null); setThreadId(summary.id); setTitle(summary.title); setThread([])
+    if (typeof location !== 'undefined' && location.pathname !== threadHref(summary.id)) navigate(threadHref(summary.id))
     const r = await fetch(`/api/agent/threads/${encodeURIComponent(summary.id)}`, { credentials: 'same-origin' }).catch(() => null)
     const data = await r?.json().catch(() => null) as { turns?: ThreadTurn[] } | null
     if (r?.ok && Array.isArray(data?.turns)) setThread(turnsToMessages(data.turns, summary.id))
@@ -290,12 +286,13 @@ export function useAgentChat(signedIn: boolean, accountTier?: AccountTier, isAdm
     setActivity(a => a + 1)
     return { ok: true, deleted: typeof data?.deleted === 'number' ? data.deleted : 0 }
   }
-  /** From a page: open the panel with a prompt in the box, about that page. The reader sends it. */
+  /** From a page: the workspace with a prompt in the box, about that page. The reader sends it. */
   const ask = (prompt: string, context?: AgentContext) => {
     // The read-only QQ thread has no box: the question starts a new web conversation (#901).
     if (readOnly) { abort.current?.abort(); setThread([]); setThreadId(null); setTitle('') }
-    if (context) { setPage(context); setDismissed('') }
-    setDraft(prompt); setNotice(null); setOpen(true); setFocusKey(k => k + 1)
+    if (context) { setCarried(context); setDismissed('') }
+    setDraft(prompt); setNotice(null); setFocusKey(k => k + 1)
+    if (!onWorkspace()) navigate('/')
   }
   /** A question members already asked and 夹夹's recorded answer: shows what it can do, costs nothing. */
   const showExample = (question: string, answer: string, label: string) => {
@@ -303,9 +300,9 @@ export function useAgentChat(signedIn: boolean, accountTier?: AccountTier, isAdm
   }
 
   return {
-    available: status === 'on', copilot, status, shown: status === 'on' || agentOffersRetry(status), retryStatus: quotaRes.retry, quota, isAdmin, qqPrivateOff: qqOff, readOnly,
-    open: status === 'on' ? open : status === 'loading' ? false : closedOpen, setOpen, thread, threadId, title, activity, draft, setDraft, notice, setNotice, busy, focusKey,
-    page, setPage, attached, detach: () => page && setDismissed(key(page)),
+    available: status === 'on', status, shown: status === 'on' || agentOffersRetry(status), retryStatus: quotaRes.retry, quota, isAdmin, qqPrivateOff: qqOff, readOnly,
+    thread, threadId, title, activity, draft, setDraft, notice, setNotice, busy, focusKey,
+    page, setPage, attached, detach: () => about && setDismissed(key(about)),
     send, sendQueued, stopAndSend, queued, cancelQueued, stop, retry, reset, ask, showExample, openThread, remove,
     repeat, jumpToRepeat, sendAnyway,
     /** After a question asked outside the panel (#731, /search): reread the quota and the Inbox. */

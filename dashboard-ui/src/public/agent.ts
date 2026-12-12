@@ -1,19 +1,18 @@
-// 问夹夹 side chat (#227): the streaming protocol of POST /api/agent/chat (#215) and the rules the
-// panel follows. Pure, so it is unit-tested; the React state lives in use-agent.ts.
-import type { ToolCall } from './generative/tool-calls.ts'
-import { isAnswerProvider, type AnswerProvider } from './analytics.ts'
+// 问夹夹 conversation rules (#227). Pure, so they are unit-tested; the stream lives in agui/transport.ts and the React
+// state in use-agent.ts.
+import type { AnswerProvider } from './analytics.ts'
+import type { RunParts } from './agui/reducer.ts'
 
 export type AgentContextKind = 'entry' | 'topic' | 'qa' | 'interview' | 'report'
 /** The page the reader is on, sent along so 夹夹 answers about it (#271). */
 export type AgentContext = { kind: AgentContextKind; id: string; title: string }
 /** GET /api/agent/quota (#271). A missing or failed read is an outage (`agentStatus`), not a reason to hide 问夹夹.
- * `qqPrivateOff` (#901): QQ private chat is off (#852), so the QQ thread is read-only.
- * `copilotkit` (#1393): this Worker serves the CopilotKit runtime, so the panel asks over AG-UI. */
-export type AgentQuota = { tier: 'guest' | 'account'; limit: number; remaining: number; qqPrivateOff?: boolean; copilotkit?: boolean }
+ * `qqPrivateOff` (#901): QQ private chat is off (#852), so the QQ thread is read-only. */
+export type AgentQuota = { tier: 'guest' | 'account'; limit: number; remaining: number; qqPrivateOff?: boolean }
 export type NoticeKind = 'login' | 'quota' | 'busy' | 'rate_limited' | 'blocked' | 'off' | 'gone' | 'invalid' | 'failed'
 /** `retryAfter` is the Retry-After wait, in seconds, for a rate limit (#1632). */
 export type AgentNotice = { kind: NoticeKind; text: string; retryAfter?: number }
-export type ChatOutcome = { status: 'done' | 'stopped' | 'failed'; text: string; remaining?: number; threadId?: string; turnId?: string; fixed?: true; retrieved?: number; firstTokenMs?: number; totalMs?: number; provider?: AnswerProvider; reason?: 'timeout'; /** #1394/#1395: card calls of a finished AG-UI answer. */ toolCalls?: ToolCall[] } | { status: 'refused'; text: ''; notice: AgentNotice; httpStatus?: 429 }
+export type ChatOutcome = { status: 'done' | 'stopped' | 'failed'; text: string; remaining?: number; threadId?: string; turnId?: string; fixed?: true; retrieved?: number; firstTokenMs?: number; totalMs?: number; provider?: AnswerProvider; reason?: 'timeout'; /** Thinking, tool steps and activities of the run. */ run?: RunParts } | { status: 'refused'; text: ''; notice: AgentNotice; httpStatus?: 429 }
 
 // Threads (#296): every conversation of a signed-in reader is a thread with its own memory; members
 // also have the fixed "qq" thread, which is their QQ private chat.
@@ -39,22 +38,6 @@ export function threadSubtitle(id: string | null, title: string, off: boolean) {
 export const deletePath = (id?: string) => id === undefined ? '/api/agent/threads/delete-all' : `/api/agent/threads/${encodeURIComponent(id)}/delete`
 /** Whether the thread open in the side chat went with a delete, so the panel starts over. */
 export const deletedOpen = (open: string | null, id?: string) => !!open && canDelete(open) && (id === undefined || open === id)
-/** The panel starts closed. A stored open flag and a wide screen do not reopen it after refresh (#545). */
-export function panelOpenAfterLoad(): boolean {
-  return false
-}
-/** Changing pages closes the panel. Staying on the same page keeps whatever the reader chose. */
-export function panelOpenAfterPageChange(open: boolean, fromPage: string, toPage: string): boolean {
-  return fromPage === toPage && open
-}
-/** The visitor home draws the conversation in the page, not in the docked panel. Leaving that page
- * would hide an answer the reader is looking at (#1709). Other page changes still close it (#545).
- * `afterPageChange` is {@link panelOpenAfterPageChange}. */
-export function conversationStaysOpen(afterPageChange: boolean, fromPage: string, toPage: string, showingHomeConversation: boolean): boolean {
-  if (fromPage === 'home' && toPage !== 'home' && showingHomeConversation) return true
-  return afterPageChange
-}
-
 /** Inclusive: a repeat at exactly one minute still prompts; anything later does not (#1709). */
 export const REPEAT_WINDOW_MS = 60_000
 export const REPEAT_PROMPT = '刚刚已经回答过这一问'
@@ -95,57 +78,9 @@ export const isQuota = (value: unknown): value is AgentQuota => {
   return !!v && (v.tier === 'guest' || v.tier === 'account') && Number.isFinite(v.limit) && Number.isFinite(v.remaining)
 }
 
-export type SseEvent = { event: string; data: string }
-/** Incremental text/event-stream parser: feed decoded chunks, get the complete events so far. */
-export function sseParser() {
-  let buffer = ''
-  return (chunk: string): SseEvent[] => {
-    buffer += chunk.replace(/\r\n?/g, '\n')
-    const events: SseEvent[] = []
-    let end = buffer.indexOf('\n\n')
-    while (end !== -1) {
-      const block = buffer.slice(0, end)
-      buffer = buffer.slice(end + 2)
-      let event = 'message'
-      const data: string[] = []
-      for (const line of block.split('\n')) {
-        if (!line || line.startsWith(':')) continue
-        const colon = line.indexOf(':'), field = colon === -1 ? line : line.slice(0, colon)
-        const value = colon === -1 ? '' : line.slice(colon + 1).replace(/^ /, '')
-        if (field === 'event') event = value
-        else if (field === 'data') data.push(value)
-      }
-      if (data.length) events.push({ event, data: data.join('\n') })
-      end = buffer.indexOf('\n\n')
-    }
-    return events
-  }
-}
-
 /** A bind code typed into the box must not stay in sessionStorage: the fixed bind answer never stores it server-side either. */
 export const hideBindCode = (text: string) => text.replace(/(?<![A-Za-z0-9])[sS]?-?[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}(?![A-Za-z0-9])/g, '[绑定码已隐藏]')
 export type WaitPhase = 'thinking' | 'search'
-type Step = { text: string; status: 'streaming' | 'done' | 'stopped' | 'failed'; remaining?: number; threadId?: string; turnId?: string; fixed?: true; retrieved?: number; provider?: AnswerProvider; phase?: WaitPhase; reason?: 'timeout' }
-const readRetrieved = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined
-const readPhase = (value: unknown): WaitPhase | undefined => value === 'search' ? 'search' : value === 'thinking' ? 'thinking' : undefined
-/** delta appends, replace swaps everything shown (a retry or a filter rewrite), done is final.
- * status is progress before the answer text and does not change that text (#576). */
-export function applyEvent(text: string, ev: SseEvent): Step {
-  let data: { text?: unknown; code?: unknown; remaining?: unknown; threadId?: unknown; turnId?: unknown; fixed?: unknown; retrieved?: unknown; provider?: unknown; phase?: unknown } = {}
-  try { data = JSON.parse(ev.data) } catch { return { text, status: 'streaming' } }
-  const value = typeof data.text === 'string' ? data.text : ''
-  const retrieved = readRetrieved(data.retrieved)
-  const count = retrieved !== undefined ? { retrieved } : {}
-  const turnId = typeof data.turnId === 'string' && data.turnId.trim() ? data.turnId.trim() : undefined
-  const provider = isAnswerProvider(data.provider) ? data.provider : undefined
-  const phase = readPhase(data.phase)
-  if (ev.event === 'status') return phase ? { text, status: 'streaming', phase } : { text, status: 'streaming' }
-  if (ev.event === 'delta') return { text: text + value, status: 'streaming' }
-  if (ev.event === 'replace') return { text: value, status: 'streaming' }
-  if (ev.event === 'done') return { text: value || text, status: 'done', ...(typeof data.remaining === 'number' && { remaining: data.remaining }), ...(typeof data.threadId === 'string' && data.threadId && { threadId: data.threadId }), ...(turnId && { turnId }), ...(data.fixed === true && { fixed: true as const }), ...(provider && { provider }), ...count }
-  if (ev.event === 'error') return { text, status: data.code === 'aborted' ? 'stopped' : 'failed', ...(data.code === 'timeout' ? { reason: 'timeout' as const } : {}), ...count }
-  return { text, status: 'streaming' }
-}
 
 /** Shown beside an answer while its text is still arriving. */
 export const OUTPUTTING = '输出中'
@@ -233,66 +168,6 @@ export const contextLabel = (context: AgentContext) => `${KIND_LABEL[context.kin
 
 /** A site-search result sent with a question from /search (#731). */
 export type SearchSourceRef = { kind: 'entry' | 'qa'; id: string }
-
-/** One question: into `threadId`, or a new thread when it is absent. The page goes along as `context`
- * (#271); a new thread started from a Q&A or an entry keeps it as its starting point (#296).
- * `sources` (#731) are the search results the reader saw; an empty array still marks the question
- * as coming from search, so an answer without knowledge-base sources says so. */
-export async function streamChat(text: string, at: { context?: AgentContext | null; threadId?: string | null; sources?: SearchSourceRef[] | null; turnId?: string }, signal: AbortSignal, onText: (text: string, phase: WaitPhase | null) => void, fetchImpl: typeof fetch = fetch, now: () => number = Date.now): Promise<ChatOutcome> {
-  const { context, threadId, sources, turnId: ownTurnId } = at
-  const started = now()
-  const elapsed = () => Math.max(0, Math.round(now() - started))
-  let res: Response
-  try {
-    res = await fetchImpl('/api/agent/chat', {
-      method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: text, ...(ownTurnId && { turnId: ownTurnId }), ...(threadId && { threadId }), ...(context && { context: { kind: context.kind, id: context.id } }), ...(sources && { sources: sources.map(s => ({ kind: s.kind, id: s.id })) }) }),
-    })
-  } catch {
-    return signal.aborted ? { status: 'stopped', text: '' } : { status: 'refused', text: '', notice: { kind: 'failed', text: '网络连接失败，检查一下网络再试。' } }
-  }
-  if (!res.ok || !res.body || !(res.headers.get('content-type') ?? '').includes('text/event-stream')) {
-    const body = await res.json().catch(() => null)
-    const status = res.ok ? 502 : res.status
-    return { status: 'refused', text: '', notice: refusal(status, body, res.headers.get('retry-after')), ...(status === 429 ? { httpStatus: 429 as const } : {}) }
-  }
-  const reader = res.body.getReader(), decoder = new TextDecoder(), parse = sseParser()
-  let shown = '', retrieved: number | undefined, firstTokenMs: number | undefined, phase: WaitPhase = 'thinking'
-  const finish = (status: 'done' | 'stopped' | 'failed'): ChatOutcome => {
-    const totalMs = elapsed()
-    return {
-      status, text: shown,
-      ...(retrieved !== undefined && { retrieved }),
-      ...(status === 'done' && { firstTokenMs: firstTokenMs ?? totalMs, totalMs }),
-    }
-  }
-  try {
-    for (;;) {
-      const { value, done } = await reader.read()
-      if (done) break
-      for (const ev of parse(decoder.decode(value, { stream: true }))) {
-        const step = applyEvent(shown, ev)
-        if (step.retrieved !== undefined) retrieved = step.retrieved
-        if (step.phase) phase = step.phase
-        // A retry clears the draft answer and the lookup hint; the wait starts again as thinking.
-        const cleared = ev.event === 'replace' && step.text === ''
-        if (cleared) phase = 'thinking'
-        const textChanged = step.text !== shown
-        if (textChanged) {
-          shown = step.text
-          // First answer text only. A thinking or search hint is not a token.
-          if (firstTokenMs === undefined && shown) firstTokenMs = elapsed()
-        }
-        if (textChanged || step.phase || cleared) onText(shown, shown ? null : phase)
-        if (step.status !== 'streaming') return { ...finish(step.status), ...(step.reason ? { reason: step.reason } : {}), ...(step.remaining !== undefined && { remaining: step.remaining }), ...(step.threadId && { threadId: step.threadId }), ...(step.turnId && { turnId: step.turnId }), ...(step.fixed && { fixed: true as const }), ...(step.provider && { provider: step.provider }) }
-      }
-    }
-  } catch {
-    return { status: signal.aborted ? 'stopped' : 'failed', text: shown, ...(retrieved !== undefined && { retrieved }) }
-  }
-  // The stream closed without `done`: the answer was cut off.
-  return { status: signal.aborted ? 'stopped' : 'failed', text: shown, ...(retrieved !== undefined && { retrieved }) }
-}
 
 export type Starter = { label: string; prompt: string }
 /** Starters for the panel and the "问夹夹" chips on a page: a short label and the question it fills in.

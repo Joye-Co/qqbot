@@ -8,11 +8,8 @@ import { Window } from 'happy-dom'
 import type { ViteDevServer } from 'vite'
 import { collectReleases, readReleaseDir, updatesDocument, UPDATES_TITLE } from '../release-notes.ts'
 import { compareVersions, markSeen, newestFirst, readSeen, releaseHeading, SEEN_KEY, unseenRelease, type Release } from '../src/public/updates.ts'
-import { documentTitle, navLabelFor, parseRoute, publicNav } from '../src/public/route.ts'
-import { partitionNav } from '../src/public/nav-presence.ts'
-import { drawerNodes } from '../src/public/nav-nodes.ts'
-import { navClickEvent } from '../src/public/analytics.ts'
-import { footerLinks, navFor } from '../src/site-nav.ts'
+import { documentTitle, parseRoute } from '../src/public/route.ts'
+import { footerLinks } from '../src/site-nav.ts'
 import { createTestServer } from './vite-test-server.ts'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
@@ -120,23 +117,6 @@ test('route and links: /updates is its own page with its own tab title, linked f
   assert.deepEqual(parseRoute('/updates', '?id=x'), { page: 'updates', id: '' })
   assert.equal(documentTitle('updates'), UPDATES_TITLE)
   assert.ok(footerLinks(false).some(l => l.href === '/updates' && l.label === '更新公告'))
-})
-
-test('nav (#1048): 更新 is its own top-level item for visitors and signed-in users, and /updates highlights it', () => {
-  const label = navLabelFor(parseRoute('/updates', '').page)
-  assert.equal(label, '更新')
-  assert.equal(documentTitle('updates'), '更新公告 · 夹夹', 'the tab keeps the full page name')
-  const closed = { interviews: false, reports: false }
-  for (const links of [publicNav(), navFor('email'), navFor('member')]) {
-    const { primary } = partitionNav(links, closed)
-    assert.deepEqual(primary.filter(l => l.label === label).map(l => l.href), ['/updates'], JSON.stringify(primary))
-    assert.ok(drawerNodes(primary).some(node => node.href === '/updates'), 'the phone drawer lists it')
-  }
-  for (const viewer of ['visitor', 'email', 'member'] as const) assert.ok(navFor(viewer).some(l => l.href === '/updates' && l.label === '更新'), viewer)
-  assert.ok(navClickEvent('更新', 'sidebar'), 'a click on it is a nav_click')
-  assert.ok(navClickEvent('更新', 'drawer'))
-  const side = fs.readFileSync(path.resolve(import.meta.dirname, '../src/components/site/SiteSidebar.tsx'), 'utf8')
-  assert.match(side, /'\/updates': Megaphone/, 'the desktop sidebar gives it its own icon')
 })
 
 test('prerendered shell: title, description, canonical and the notes as safe HTML inside #root', () => {

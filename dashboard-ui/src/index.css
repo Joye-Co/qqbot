@@ -7,7 +7,7 @@
 /* Motion tokens. These replace Tailwind's built-in `ease-out` / `ease-in-out`, whose curves are too
  * weak to read as intentional: every `ease-out` class in the app (and every tw-animate enter/exit
  * that sets `ease-out`) now starts fast and settles. `ease-drawer` is the iOS sheet curve for the
- * nav drawer and the phone 问夹夹 panel. Never use `ease-in` on UI: it delays the first frames, the
+ * sidebar drawer and the phone canvas sheet. Never use `ease-in` on UI: it delays the first frames, the
  * ones the user is watching. A faster spinner reads as a faster load for the same wait. */
 @theme {
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -131,17 +131,17 @@
     --chart-4: #f6e9d4;
     --chart-5: #62678f;
     --radius: 0.875rem;
-    --sidebar: #ffffff;
+    --sidebar: #f6efe2;
     --sidebar-foreground: #252d6e;
     --sidebar-primary: #252d6e;
     --sidebar-primary-foreground: #fbf7ef;
-    --sidebar-accent: #e3f0fb;
+    --sidebar-accent: #ebdfc9;
     --sidebar-accent-foreground: #252d6e;
     --sidebar-border: #e6decf;
     --sidebar-ring: #89c3f2;
 }
 
-/* Provisional dark palette: derived from the Filo colours, still waiting for a design (#222). */
+/* Dark palette: the Filo colours on a warm near-black. Body text, muted text and borders keep WCAG AA on every surface. */
 .dark {
     --sky-soft: #22324a;
     --coral-soft: #3a2420;
@@ -169,28 +169,28 @@
     --popover-foreground: #f1eadc;
     --primary: #89c3f2;
     --primary-foreground: #15161c;
-    --secondary: #2a2c38;
+    --secondary: #2c2a30;
     --secondary-foreground: #f1eadc;
-    --muted: #23252f;
-    --muted-foreground: #a9acc4;
+    --muted: #24232a;
+    --muted-foreground: #bcb7ca;
     --accent: #22324a;
     --accent-foreground: #f1eadc;
     --destructive: #ff8a6e;
-    --border: #2e3040;
-    --input: #343747;
+    --border: #393846;
+    --input: #424152;
     --ring: #89c3f2;
     --chart-1: #89c3f2;
     --chart-2: #f1eadc;
     --chart-3: #fe6544;
     --chart-4: #f6e9d4;
     --chart-5: #a9acc4;
-    --sidebar: #1d1f28;
+    --sidebar: #1b1a20;
     --sidebar-foreground: #f1eadc;
     --sidebar-primary: #89c3f2;
     --sidebar-primary-foreground: #15161c;
-    --sidebar-accent: #22324a;
+    --sidebar-accent: #2c2a30;
     --sidebar-accent-foreground: #f1eadc;
-    --sidebar-border: #2e3040;
+    --sidebar-border: #393846;
     --sidebar-ring: #89c3f2;
 }
 
@@ -238,14 +238,6 @@ html {
 html body[data-scroll-locked] {
   margin-right: 0 !important;
   padding-right: 0 !important;
-}
-/* While 问夹夹 is docked on the right, the page column and the panel scroll on their own and the
- * window does not, so no empty gutter is left beside the panel. */
-@media (min-width: 1024px) {
-  html[data-agent-docked] {
-    scrollbar-gutter: auto;
-    overflow: hidden;
-  }
 }
 /* Scrollbars: a thin rounded thumb on a clear track, darker on hover. Firefox has no ::-webkit-scrollbar
  * and gets the standard properties instead. */
