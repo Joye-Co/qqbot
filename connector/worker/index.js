@@ -45,9 +45,29 @@ const sha256 = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-2
 // qqbot_strict_image_read（#976）：see_image 先用它，NapCat 核对图片属于本群这条消息后直接给字节，转发程序传进 R2。只读。
 // get_msg（#881）：群 DO 按 bot 的规则读这一轮引用的原消息（get_forward_msg 读合并转发）。只读。
 // upload_group_file（#882）：群 DO 回发本群存档文件，只带 r2Key，转发程序自己取字节落临时文件（lib/mode.js）。
+// get_group_info：只读群聚合信息（仅返回 group_name、member_count、max_member_count，剥离其他字段）。
 // #880、#882：三个严格文档动作都是读取。群 DO 读附件、存档群文件时用，转发程序把读出的字节传进 R2，只回 r2Key（connector/host/media.js）。
-const ACT_ACTIONS = new Set(["get_login_info", "get_group_msg_history", "get_msg", "get_forward_msg", "get_group_member_info", "get_image",
+const ACT_ACTIONS = new Set(["get_login_info", "get_group_info", "get_group_msg_history", "get_msg", "get_forward_msg", "get_group_member_info", "get_image",
   "qqbot_strict_image_read", "qqbot_strict_document_capability", "qqbot_strict_document_notice", "qqbot_strict_document_read", "send_group_msg", "send_group_forward_msg", "upload_group_file"]);
+
+/** get_group_info 只放行正整数 group_id（及可选布尔 no_cache），响应只留群名与聚合人数。 */
+function groupInfoParams(params) {
+  if (!params || typeof params !== "object" || Array.isArray(params)) return null;
+  const raw = params.group_id;
+  const groupId = typeof raw === "number" ? raw : (typeof raw === "string" && /^[1-9][0-9]{0,18}$/.test(raw) ? Number(raw) : NaN);
+  if (!Number.isSafeInteger(groupId) || groupId <= 0) return null;
+  return typeof params.no_cache === "boolean" ? { group_id: groupId, no_cache: params.no_cache } : { group_id: groupId };
+}
+
+function sanitizeGroupInfo(result) {
+  if (!result || typeof result !== "object" || !result.data || typeof result.data !== "object" || Array.isArray(result.data)) return result;
+  const { group_name, member_count, max_member_count } = result.data;
+  const data = {};
+  if (typeof group_name === "string") data.group_name = group_name;
+  if (typeof member_count === "number" && Number.isFinite(member_count)) data.member_count = member_count;
+  if (typeof max_member_count === "number" && Number.isFinite(max_member_count)) data.max_member_count = max_member_count;
+  return { ...result, data };
+}
 
 /** 公网边缘会加上的头。/act 拒绝它们，避免拿着密钥从浏览器或公网直接发。/connect 和 /stats 不拒绝：转发程序就在公网上。 */
 function edgeAnnotated(request) {
@@ -560,8 +580,13 @@ export class Router {
     if (!body || typeof body !== "object" || Array.isArray(body) || !ACT_ACTIONS.has(body.action)) {
       return json(200, { code: CODES.REFUSED, error: "invalid action" });
     }
-    const result = await this.act({ action: body.action, params: body.params ?? {}, timeoutMs: body.timeoutMs });
-    return json(200, result);
+    let params = body.params ?? {};
+    if (body.action === "get_group_info") {
+      params = groupInfoParams(body.params);
+      if (!params) return json(200, { code: CODES.REFUSED, error: "invalid action" });
+    }
+    const result = await this.act({ action: body.action, params, timeoutMs: body.timeoutMs });
+    return json(200, body.action === "get_group_info" ? sanitizeGroupInfo(result) : result);
   }
 
   /**

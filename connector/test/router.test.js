@@ -297,6 +297,22 @@ test("router: /act allows only the operator actions, and cloud mode still refuse
   assert.equal(frame.action, "get_login_info");
   await c.say({ type: "result", id: frame.id, code: CODES.OK, data: { user_id: 7, nickname: "bot" } });
   assert.equal((await (await pending).json()).code, CODES.OK);
+  // Read-only aggregate group info: validates group_id and strips non-aggregate fields from the response.
+  assert.equal((await (await post({ action: "get_group_info", params: {} })).json()).error, "invalid action");
+  assert.equal((await (await post({ action: "get_group_info", params: { group_id: -1 } })).json()).error, "invalid action");
+  const groupInfo = post({ action: "get_group_info", params: { group_id: "12345", no_cache: true, extra: "drop" }, timeoutMs: 10_000 });
+  await new Promise((resolve) => setImmediate(resolve));
+  const groupFrame = c.ws.frames("action").at(-1);
+  assert.deepEqual([groupFrame.action, groupFrame.kind, groupFrame.params], ["get_group_info", "read", { group_id: 12345, no_cache: true }]);
+  await c.say({
+    type: "result",
+    id: groupFrame.id,
+    code: CODES.OK,
+    data: { group_id: 12345, group_name: "Demo Group", member_count: 42, max_member_count: 500, owner_id: 99999, members: [1, 2], group_memo: "secret" },
+  });
+  const groupBody = await (await groupInfo).json();
+  assert.equal(groupBody.code, CODES.OK);
+  assert.deepEqual(groupBody.data, { group_name: "Demo Group", member_count: 42, max_member_count: 500 });
   // #334: the scheduler Worker reads membership through /act. A read, so shadow mode lets it through.
   const member = post({ action: "get_group_member_info", params: { group_id: 1, user_id: 2, no_cache: true }, timeoutMs: 10_000 });
   await new Promise((resolve) => setImmediate(resolve));
