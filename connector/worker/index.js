@@ -29,6 +29,7 @@ import { DEFAULT_RATE_LIMIT, createRateLimiter } from "../../src/rate-limit.js";
 import { GROUP_AGENT_DEFAULT } from "../../src/model-aliases.js";
 import { handleMedia } from "./media.js";
 import { BindReplies, bindReplyParams, bindReplyKind, bindingState, handlePrivateBind, publicGroupList } from "../lib/private-bind.js";
+import { PerkReplies, perkReplyParams, plainPrivateText } from "../lib/perk-passphrase.js";
 
 const empty = (status) => new Response(null, { status });
 /** #878: /refusal and /reply-blocklist carry their arguments; the other commands are the whole text. */
@@ -134,8 +135,10 @@ export class Router {
     this.fortunes = new Set();
     // #852 绑定码私信：放行登记只在内存，一条回复用一次。绑定处理一条接一条，「确认」不会跑到码的前面。
     this.bindReplies = new BindReplies(this.now);
+    this.perkReplies = new PerkReplies(this.now);
     this.bindChain = Promise.resolve();
     this.makeBinder = deps.binder ?? (async (env, act, now) => (await import("./bind.js")).cloudBinder(env, act, now));
+    this.claimPerk = typeof deps.perkClaim === "function" ? deps.perkClaim : null;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS seen (key TEXT PRIMARY KEY, at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS seen_at ON seen(at);
       CREATE TABLE IF NOT EXISTS daily (day TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, lat_sum INTEGER NOT NULL, lat_max INTEGER NOT NULL, PRIMARY KEY(day, kind));
@@ -320,12 +323,33 @@ export class Router {
   privateMessage(frame) {
     const event = frame.event;
     if (!event || event.post_type !== "message" || event.message_type !== "private") return false;
-    if (bindingState(this.env) !== "on") return true;
+    const bindOn = bindingState(this.env) === "on";
+    const perkOn = typeof this.claimPerk === "function";
+    if (!bindOn && !perkOn) return true;
     const env = this.env;
     const environment = env.ENVIRONMENT === "staging" ? "staging" : "production";
     const count = (kind) => this.bump(kind);
     const act = (req) => this.act(req);
     this.bindChain = this.bindChain.then(async () => {
+      if (perkOn) {
+        const qqId = Number(event?.user_id);
+        const text = plainPrivateText(event);
+        if (text !== null && Number.isSafeInteger(qqId) && qqId > 0) {
+          let claim;
+          try { claim = await this.claimPerk(qqId, text); } catch { count("perk_claim_failed"); claim = null; }
+          if (claim?.status === "hit" && typeof claim.reply === "string") {
+            const allowedGroups = Array.isArray(claim.groups) ? claim.groups.map(Number).filter((g) => Number.isSafeInteger(g) && g > 0) : [];
+            const params = perkReplyParams(event, claim.reply, allowedGroups, claim.matchedGroup, env.BIND_REPLY);
+            if (!this.perkReplies.allow(params.user_id, params.group_id, claim.reply)) { count("perk_claim_reply_rejected"); return; }
+            const res = await this.act({ action: "send_private_msg", params });
+            count(res?.code === CODES.OK ? "perk_claim_hit" : "perk_claim_reply_failed");
+            return;
+          }
+          if (claim?.status === "denied_not_member") { count("perk_claim_denied_not_member"); return; }
+          if (claim?.status === "lookup_failed") { count("perk_claim_lookup_failed"); return; }
+        }
+      }
+      if (!bindOn) return;
       let binder;
       try { binder = await this.makeBinder(env, act, this.now); } catch { count("bind_failed"); return; }
       await handlePrivateBind({
@@ -600,7 +624,7 @@ export class Router {
     const kind = actionKind(action);
     const groups = cloudGroupSet(this.env?.CLOUD_GROUPS);
     if (kind === "send" && !groupSendAllowed(action, params, groups) && !this.cloudMessages.allows(action, params, groups)
-      && !this.bindReplies.take(action, params)) { this.bump("refused_send"); return { code: CODES.REFUSED, error: "not allowed" }; }
+      && !this.bindReplies.take(action, params) && !this.perkReplies.take(action, params)) { this.bump("refused_send"); return { code: CODES.REFUSED, error: "not allowed" }; }
     if (kind === "send") this.bump("cloud_send");
     const ws = this.ctx.getWebSockets().find((s) => s.deserializeAttachment()?.connectorId);
     if (!ws || ws.deserializeAttachment().napcat !== true) return { code: CODES.NOT_CONNECTED };
