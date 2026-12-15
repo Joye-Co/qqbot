@@ -38,18 +38,14 @@ export const LEGACY_SRC_READ_FILES = [
   'dashboard-ui/test/admin-users.test.ts',
   'dashboard-ui/test/agent-analytics.test.ts',
   'dashboard-ui/test/agent.test.ts',
-  'dashboard-ui/test/agui.test.ts',
   'dashboard-ui/test/analytics.test.ts',
   'dashboard-ui/test/discussion-search.test.ts',
   'dashboard-ui/test/foundation.test.ts',
   'dashboard-ui/test/login-cta-placements.test.ts',
   'dashboard-ui/test/mcp-config.test.ts',
   'dashboard-ui/test/model-cost.test.ts',
-  'dashboard-ui/test/public-site.test.ts',
   'dashboard-ui/test/tool-cards.test.ts',
-  'dashboard-ui/test/topbar-undock.test.ts',
   'dashboard-ui/test/topic-analytics.test.ts',
-  'dashboard-ui/test/updates.test.ts',
 ];
 
 export function orphanTestProblems({ files, checkStaleAllowlist = false }) {

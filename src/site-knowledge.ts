@@ -41,7 +41,7 @@ export const SITE_ENTRIES: readonly SiteEntry[] = [
   {
     id: 'login', title: '登录', paths: ['/login'],
     asks: ['怎么登录', '登录不了', '要不要注册'],
-    body: '在 /login 输入邮箱，点邮件里的链接，或输入邮件里的 6 位验证码（10 分钟内有效，没收到看垃圾邮件）。登录后有每日提问次数、工作台（/home）和账号设置（/account）。游客不登录也能浏览内容，并有少量免费的问夹夹次数。',
+    body: '在 /login 输入邮箱，点邮件里的链接，或输入邮件里的 6 位验证码（10 分钟内有效，没收到看垃圾邮件）。登录后回到首页的问夹夹工作台，有每日提问次数，对话会保存在左侧边栏；「我的问答」在 /home，账号设置在 /account。游客不登录也能浏览内容，并有少量免费的问夹夹次数。',
   },
   {
     id: 'daily-quota', title: '每日提问次数', paths: [],
@@ -71,7 +71,7 @@ export const SITE_ENTRIES: readonly SiteEntry[] = [
   {
     id: 'my-pages', title: '工作台、个人资料与账号设置', paths: ['/home', '/home/profile', '/account', '/u'],
     asks: ['我的问答在哪', '怎么改昵称', '个人页在哪', '账号设置在哪'],
-    body: '/home 是工作台（我的问答等），/home/profile 是个人资料，/account 是账号设置（含绑定状态）。给 Cursor、Claude Code 这类 agent 工具用的 MCP key 也在这里生成，同一页写明 MCP 每天和每分钟的次数上限、今天已用多少；问夹夹(ask)还会占网页每天的提问次数。/u/<名字> 是贡献者公开页。',
+    body: '/home 是「我的问答与全部对话」，/home/profile 是个人资料，/account 是账号设置（含绑定状态）。给 Cursor、Claude Code 这类 agent 工具用的 MCP key 也在这里生成，同一页写明 MCP 每天和每分钟的次数上限、今天已用多少；问夹夹(ask)还会占网页每天的提问次数。/u/<名字> 是贡献者公开页。',
   },
   {
     id: 'mcp', title: '夹夹 MCP（在 agent 工具里用夹夹）', paths: ['/mcp'],
@@ -93,12 +93,12 @@ export const SITE_ENTRIES: readonly SiteEntry[] = [
   {
     id: 'ask-jiajia', title: '问夹夹（网页）', paths: ['/search'],
     asks: ['网页怎么问夹夹', '问夹夹在哪', '怎么搜索', '首页怎么搜索'],
-    body: '首页打开就是问夹夹的输入框。其他页面在顶部点「问夹夹」，打开后直接提问，回答会带站内出处链接。搜索结果和回答末尾的来源里，同一句问题只出现一条更完整的；问题很短、标题分不清时，会附上日期和回答开头。搜已经整理好的答案：每个页面顶部都有「搜索」按钮（首页在手机和电脑上都有），点开后输入关键词，也可以直接打开 /search。登录用户每天有固定次数（见每日提问次数）。同一句在一分钟内再问，会先提示刚刚已经回答过，可以回到上一条回答，也可以仍然发送。QQ 上则是在已开通的群里 @夹夹提问。',
+    body: '首页就是问夹夹工作台：左侧边栏有「新对话」和你的历史对话（登录后保存，地址是 /c/ 加对话编号，刷新还在），空白对话里有四个快速开始：架构与选型避坑调研、GitHub 项目源码体检、简历/JD/面试评估、Agent 产品点子推演。回答时会实时显示思考过程和查资料等工具步骤，回答带站内出处链接；答案、话题等内容页有「带这篇问夹夹」，会带着这一页回到工作台提问。夹夹生成的交互视图在右侧画布打开，运行在隔离沙箱里，读不到本站登录状态也不能联网。搜索结果和回答末尾的来源里，同一句问题只出现一条更完整的；问题很短、标题分不清时，会附上日期和回答开头。搜已经整理好的答案：左侧边栏（手机在顶栏）有「搜索」，快捷键 Ctrl K，点开后输入关键词，也可以直接打开 /search。登录用户每天有固定次数（见每日提问次数）。同一句在一分钟内再问，会先提示刚刚已经回答过，可以回到上一条回答，也可以仍然发送。QQ 上则是在已开通的群里 @夹夹提问。',
   },
   {
-    id: 'browse', title: '站内内容导航', paths: ['/', '/entries', '/discussions', '/topics', '/picks', '/reports', '/weekly', '/trends', '/about'],
+    id: 'browse', title: '站内内容导航', paths: ['/', '/entries', '/explore', '/discussions', '/topics', '/picks', '/reports', '/weekly', '/trends', '/about'],
     asks: ['站内有哪些功能', '网站有什么', '话题页是什么', '答案页是什么', '周报在哪', '面经在哪'],
-    body: '/entries 是整理好的答案，/discussions 是原始讨论，/topics 是按话题归类的页面（/topics?filter=picks 是推荐），/interviews 是公开面经，/reports 是夹夹周报列表。单期周报的地址是 /reports/weekly-开始日-结束日，单期日报是 /reports/daily-日期；旧的 /reports?id= 会跳到这个地址。/weekly 是每周精选，/trends 是讨论趋势，/about 介绍夹夹和本站（含隐私说明）。',
+    body: '左侧边栏三个主入口：工作台（首页）、知识库、接入 MCP（未开放时是关于）。知识库（/entries，也可以打开 /explore）分四个标签：精选答案、专题路线（/topics）、观点对比与周报、条件面经（/interviews，没有公开面经时不显示）。/entries 是整理好的答案，/discussions 是原始讨论，/topics 是按话题归类的页面（/topics?filter=picks 是推荐），/interviews 是公开面经，/reports 是夹夹周报列表。单期周报的地址是 /reports/weekly-开始日-结束日，单期日报是 /reports/daily-日期；旧的 /reports?id= 会跳到这个地址。/weekly 是每周精选，/trends 是讨论趋势，/about 介绍夹夹和本站（含隐私说明）。',
   },
   {
     id: 'ideas', title: '点子墙', paths: ['/ideas'],

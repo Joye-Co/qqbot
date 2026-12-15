@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, Monitor, Moon, PanelLeft, PanelTop, Sun } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Monitor, Moon, Sun } from 'lucide-react'
 import { DropdownMenu as Menu } from 'radix-ui'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -12,7 +12,6 @@ import { useResource } from '@/use-resource'
 import { useTheme } from '@/theme'
 import type { Message } from '@/types'
 import { initialOf, beijingTime } from './present'
-import { setNavLayout, useNavLayout, type NavLayout } from './layout-pref'
 import { LevelBadge } from './LevelBadge'
 
 
@@ -77,7 +76,6 @@ export function Pager({ page, total, size, onPage, unit }: { page: number; total
  * opening it never shifts the page. */
 export function DisplayMenu({ compact = false, className = '' }: { compact?: boolean; className?: string }) {
   const { theme, setTheme } = useTheme()
-  const layout = useNavLayout()
   const item = 'flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-sm outline-none select-none data-highlighted:bg-muted data-[state=checked]:font-bold'
   return (
     <Menu.Root modal={false}>
@@ -89,11 +87,6 @@ export function DisplayMenu({ compact = false, className = '' }: { compact?: boo
           <Menu.Label className="px-3 pt-1.5 pb-1 text-xs text-muted-foreground">主题</Menu.Label>
           <Menu.RadioGroup value={theme} onValueChange={setTheme}>
             {([['light', '浅色', Sun], ['dark', '深色', Moon], ['system', '跟随系统', Monitor]] as const).map(([value, label, Icon]) => <Menu.RadioItem key={value} value={value} className={item}><Icon className="size-4" />{label}</Menu.RadioItem>)}
-          </Menu.RadioGroup>
-          <Menu.Separator className="mx-2 my-1.5 h-px bg-border" />
-          <Menu.Label className="px-3 pt-1 pb-1 text-xs text-muted-foreground">导航位置</Menu.Label>
-          <Menu.RadioGroup value={layout} onValueChange={v => setNavLayout(v as NavLayout)}>
-            {([['top', '顶栏', PanelTop], ['side', '侧栏', PanelLeft]] as const).map(([value, label, Icon]) => <Menu.RadioItem key={value} value={value} className={item}><Icon className="size-4" />{label}</Menu.RadioItem>)}
           </Menu.RadioGroup>
         </Menu.Content>
       </Menu.Portal>

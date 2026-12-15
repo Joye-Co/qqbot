@@ -1,25 +1,24 @@
-import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
-import { ArrowUp, Check, Copy, Download, FileText, Loader2, PanelRightClose, RotateCw, Sparkles, Square, SquarePen, ThumbsDown, ThumbsUp, X } from 'lucide-react'
-import { flushSync } from 'react-dom'
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { ArrowRight, ArrowUp, Check, Copy, Download, FileText, FolderGit2, Lightbulb, Loader2, Paperclip, Route, RotateCw, Sparkles, Square, SquarePen, ThumbsDown, ThumbsUp, UserSearch, X, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/sonner'
 import { Mascot } from '@/components/site/Mascot'
 import { SafeText } from '@/components/site/SafeText'
+import { EntryCard } from '@/components/site/EntryCard'
 import { hasItems } from '@/api'
 import { useResource } from '@/use-resource'
-import type { Conversation, PageData } from '@/types'
-import { agentOffersRetry, answerRetryOffered, contextLabel, MAX_MESSAGE, OUTPUTTING, quotaNote, rateLimitText, REPEAT_PROMPT, sendBlocked, suggestions, threadSubtitle, TIMED_OUT, waitLabel, type AgentContext, type AgentContextKind, type AgentNotice, type WaitPhase } from './agent'
+import type { PageData, PublicEntry } from '@/types'
+import { agentOffersRetry, answerRetryOffered, contextLabel, QQ_THREAD, MAX_MESSAGE, OUTPUTTING, quotaNote, rateLimitText, REPEAT_PROMPT, sendBlocked, suggestions, threadSubtitle, TIMED_OUT, waitLabel, type AgentContext, type AgentContextKind, type AgentNotice, type WaitPhase } from './agent'
 import { agentEntryEvent, exportEvent, applyAnswerFeedback, citedSource, FEEDBACK_REASONS, feedbackEvent, report, sourceClickEvent, type AnswerFeedbackSelection, type FeedbackReason } from './analytics'
 import { useFeedbackImpression } from './use-impression'
 import { canVote, chooseStored, loadVote, saveFeedback, selectionOf } from './answer-feedback'
 import { SupportReport } from './SupportReport'
-import { beijingTime, excerpt, publicText } from './present'
+import { entryCard } from './entries'
 import { LoginCtaLink } from './LoginCtaLink'
 import { buildMarkdown, canExport, exportFilename, exportRounds, EXPORT_SCOPES, type ExportAction, type ExportScope } from './agent-export'
+import { navigate } from './router'
 import { useAgent, type AgentApi, type AgentMessage } from './use-agent'
-
-// #1394/#1395: the cards an answer calls up. Lazy, and only mounted when an answer has a tool call, so the first screen carries none of it.
-const ToolCallCards = lazy(() => import('./generative/ToolCallCards'))
+import { ActivityCards, ThinkingBlock, ToolTimeline } from './agui/RunView'
 
 const PAGE_KIND: Record<AgentContextKind, string> = { entry: '答案', topic: '专题', qa: '原始讨论', interview: '面经', report: '周报' }
 const trackEntry = (agent: Pick<AgentApi, 'isAdmin'>, entry: string, kind?: string) => report(agentEntryEvent(entry, agent.isAdmin, kind))
@@ -47,53 +46,29 @@ export function NoticeLine({ notice, onDone }: { notice: AgentNotice; onDone?: (
   return <>{rateLimitText(left)}</>
 }
 
-// Width of the docked panel: follows the screen until the reader drags its edge, then stays put.
-const WIDTH = 'qqbot.agentWidth'
 /** #1232: the feedback-failed toast has its own toaster, so it sits above the composer without moving other pages' toasts. */
 export const FEEDBACK_TOASTER = 'agent-feedback'
-/** #1236: sonner's default 356px toast plus the 16px right offset is wider than the narrowest panel (360px), so it hung ~12px out of the left edge. Keep 16px on both sides of the panel. */
-export const FEEDBACK_TOAST_WIDTH = 'min(356px, calc(var(--agent-w) - 32px))'
+/** Keep 16px on both sides of the conversation column. */
+export const FEEDBACK_TOAST_WIDTH = 'min(356px, calc(100vw - 32px))'
 const COMPOSER_GAP = 'calc(var(--agent-composer-h, 9rem) + 0.5rem)'
-const AUTO_WIDTH = 'clamp(360px, 28vw, 520px)'
-// The home page's conversation: its toasts size against this, as the docked panel's do against its width.
-const PAGE_WIDTH = '640px'
-const clampWidth = (w: number) => Math.round(Math.min(Math.max(w, 320), Math.min(760, window.innerWidth * 0.55)))
-function storedWidth() { try { const w = Number(localStorage.getItem(WIDTH)); return w > 0 ? w : null } catch { return null } }
-function saveWidth(w: number | null) { try { if (w) localStorage.setItem(WIDTH, String(w)); else localStorage.removeItem(WIDTH) } catch { /* storage blocked */ } }
 
-/** 问夹夹 as the right column of the site (#227). It starts closed, and closes again when the reader
- * changes pages or reloads (#545). Visitors get real questions as zero-cost examples and one free
- * question, then a login that keeps what they wanted to ask. On phones it takes the whole screen. */
-/** `layout="page"`: the same conversation as the home page's main column: no
- * docking, no resize edge, nothing to collapse into. Everything inside, from quota to login to follow-ups, is the panel's. */
-export function AgentPanel({ agent, signedIn, loginHref, layout = 'dock' }: { agent: AgentApi; signedIn: boolean; loginHref: string; layout?: 'dock' | 'page' }) {
-  const page = layout === 'page'
-  const [width, setWidth] = useState(storedWidth)
-  const panel = useRef<HTMLElement>(null)
-  // While the edge is dragged, the width goes straight onto the panel's own style: setting state would
-  // re-render the whole thread (markdown included) on every pointer move, and --agent-w is inherited, so
-  // changing it restyles every node inside. React and --agent-w get the width once, on release.
-  const dragged = useRef<number | null>(null)
-  const drag = (e: PointerEvent<HTMLDivElement>) => {
-    if (!e.currentTarget.hasPointerCapture(e.pointerId) || !panel.current) return
-    dragged.current = clampWidth(window.innerWidth - e.clientX)
-    panel.current.style.width = `${dragged.current}px`
-  }
-  const endDrag = () => {
-    const next = dragged.current
-    if (next === null) return
-    dragged.current = null
-    flushSync(() => setWidth(next))
-    panel.current?.style.removeProperty('width')
-    saveWidth(next)
-  }
-  const nudge = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-    e.preventDefault()
-    const next = clampWidth((width ?? e.currentTarget.parentElement!.offsetWidth) + (e.key === 'ArrowLeft' ? 24 : -24))
-    setWidth(next); saveWidth(next)
-  }
-  const list = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null)
+export type QuickStart = { label: string; note: string; prompt: string; icon: LucideIcon }
+/** The four workflows the workspace is for. A card fills the box; the reader completes the details and sends. */
+export const QUICK_STARTS: readonly QuickStart[] = [
+  { label: '架构与选型避坑调研', note: '对照群里的踩坑原话，列出各方案的坑和边界', icon: Route, prompt: '我在做（场景），想在（方案 A）和（方案 B）之间选。帮我对照群里的踩坑记录，列出各自的坑、适用边界和结论出处：' },
+  { label: 'GitHub 项目源码体检', note: '看结构、找隐患，对照群里的同类踩坑', icon: FolderGit2, prompt: '帮我体检这个 GitHub 项目的架构和隐患，并对照群里讨论过的同类踩坑：https://github.com/' },
+  { label: '简历 / JD / 面试深度评估', note: '匹配度评估，再按真实面经模拟追问', icon: UserSearch, prompt: '帮我评估这份简历和目标岗位的匹配度，再按群里的面经模拟追问我。\n简历要点：\n岗位 JD：' },
+  { label: 'Agent 产品点子推演', note: '拆痛点、壁垒和 MVP，看群里有没有人踩过', icon: Lightbulb, prompt: '我有一个 Agent 产品点子，帮我拆痛点、壁垒和最小可行版本，再看看群里有没有人做过类似的：' },
+]
+
+/** Enter sends; Shift+Enter is a new line; Enter that confirms a word in a Chinese input method never sends. */
+export const sendsOnEnter = (e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'keyCode'> & { nativeEvent: { isComposing?: boolean } }) => e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229
+
+/** 问夹夹 as the main column of the workspace. Empty, it is the start screen: Filo, what it is for, one large box and the
+ * four workflows. With a conversation, the messages scroll above the box. Visitors get one free question and then a login
+ * that keeps what they wanted to ask. */
+export function AgentPanel({ agent, signedIn, loginHref }: { agent: AgentApi; signedIn: boolean; loginHref: string }) {
+  const list = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null), host = useRef<HTMLElement>(null), composer = useRef<HTMLDivElement>(null)
   // Snap again on the next frame: the answer's height is not in scrollHeight until after layout (#1709).
   useEffect(() => {
     const el = list.current
@@ -103,154 +78,173 @@ export function AgentPanel({ agent, signedIn, loginHref, layout = 'dock' }: { ag
     const frame = requestAnimationFrame(snap)
     return () => cancelAnimationFrame(frame)
   }, [agent.thread])
-  const composer = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    const host = panel.current, el = composer.current
-    if (!host || !el || typeof ResizeObserver === 'undefined') return
-    const measure = () => host.style.setProperty('--agent-composer-h', `${el.offsetHeight}px`)
+    const el = composer.current, root = host.current
+    if (!el || !root || typeof ResizeObserver === 'undefined') return
+    const measure = () => root.style.setProperty('--agent-composer-h', `${el.offsetHeight}px`)
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [])
+  })
   useEffect(() => {
     const el = box.current
     if (agent.focusKey && el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length) }
   }, [agent.focusKey])
-  const { setOpen } = agent
-  useEffect(() => {
-    // On phones the panel covers the page, so Escape closes it.
-    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape' && !matchMedia('(min-width: 1024px)').matches) setOpen(false) }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [setOpen])
 
-  if (!agent.available) return agentOffersRetry(agent.status) ? <ClosedPanel agent={agent} signedIn={signedIn} loginHref={loginHref} /> : null
-  const guestUsed = agent.quota?.tier === 'guest' && agent.quota.remaining <= 0 && !agent.busy
-  const login = agent.notice?.kind === 'login' || (guestUsed && !signedIn)
-  const locked = sendBlocked(agent.notice)
+  if (!agent.available && agentOffersRetry(agent.status)) return <Unavailable agent={agent} signedIn={signedIn} loginHref={loginHref} />
+  const empty = agent.thread.length === 0
   const last = agent.thread.at(-1)
   const lastAnswer = agent.thread.findLast(m => m.role === 'agent')
+  const guestUsed = agent.quota?.tier === 'guest' && agent.quota.remaining <= 0 && !agent.busy
+  const login = agent.notice?.kind === 'login' || (guestUsed && !signedIn)
+  const input = <Composer agent={agent} signedIn={signedIn} loginHref={loginHref} login={login} box={box} large={empty} />
   return (
-    <>
-      <aside ref={panel} aria-label="问夹夹" style={{ '--agent-w': page ? PAGE_WIDTH : width ? `${width}px` : AUTO_WIDTH } as CSSProperties}
-        className={page
-          ? 'flex h-[min(calc(100svh-2rem),860px)] w-full flex-col overflow-hidden rounded-[28px] border bg-background shadow-[0_18px_40px_-28px_rgba(37,45,110,0.5)] transition-opacity duration-200 ease-out starting:opacity-0 max-sm:h-svh max-sm:rounded-none max-sm:border-x-0 max-sm:shadow-none'
-          : 'fixed inset-0 z-50 flex flex-col bg-background max-lg:transition-[opacity,translate] max-lg:duration-300 max-lg:ease-drawer max-lg:starting:translate-y-8 max-lg:starting:opacity-0 lg:relative lg:inset-auto lg:z-auto lg:h-svh lg:w-(--agent-w) lg:shrink-0 lg:border-l'}>
-        {!page && <div role="separator" aria-orientation="vertical" aria-label="拖动调整问夹夹的宽度，双击恢复自动宽度" tabIndex={0}
-          onPointerDown={e => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId) }} onPointerMove={drag}
-          onPointerUp={endDrag} onLostPointerCapture={endDrag} onDoubleClick={() => { setWidth(null); saveWidth(null) }} onKeyDown={nudge}
-          className="group absolute inset-y-0 -left-1.5 z-10 hidden w-3 cursor-col-resize touch-none outline-none lg:block">
-          <span className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 transition-colors group-hover:bg-filo-sky group-focus-visible:bg-filo-sky group-active:bg-filo-sky" />
-        </div>}
-        {/* Same height as the site header (min-h-19 plus its border), so the two bottom lines meet. */}
-        <div className={`flex shrink-0 items-center gap-3 border-b px-5 ${page ? 'h-16' : 'h-[calc(4.75rem+1px)]'}`}>
-          <Mascot mood="calm" size={36} />
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="font-heading text-lg leading-tight">问夹夹</span>
-            <span className="truncate text-xs text-muted-foreground">{threadSubtitle(agent.threadId, agent.title, agent.qqPrivateOff)}</span>
-          </span>
+    <section ref={host} aria-label="问夹夹" className="relative flex min-h-0 flex-1 flex-col">
+      {!empty && (
+        <div className="flex h-14 shrink-0 items-center gap-2 border-b px-4 sm:px-6">
+          <span className="min-w-0 flex-1 truncate text-[15px] font-bold">{agent.threadId === QQ_THREAD ? threadSubtitle(agent.threadId, agent.title, agent.qqPrivateOff) : agent.title || '新对话'}</span>
           {canExport(signedIn, agent.thread) && !agent.busy && <ExportMenu agent={agent} />}
-          {(agent.thread.length > 0 || agent.threadId) && <IconButton label="新对话" onClick={() => { trackEntry(agent, '新对话'); agent.reset() }}><SquarePen className="size-4" /></IconButton>}
-          {!page && <IconButton label="收起问夹夹" onClick={() => agent.setOpen(false)}><PanelRightClose className="size-4" /></IconButton>}
+          <IconButton label="新对话" onClick={() => { trackEntry(agent, '新对话'); agent.reset(); navigate('/') }}><SquarePen className="size-4" /></IconButton>
         </div>
-
-        {/* No bottom padding on the scroller itself: the pinned feedback row sticks to the padding edge, which would hold it 24px above the bottom (#1489). The space sits in the wrapper. */}
-        <div ref={list} className="min-h-0 flex-1 overflow-y-auto px-5 pt-6">
-         <div className="pb-6">
-          {agent.thread.length ? (
-            <div className="flex flex-col gap-5">
-              {agent.thread.map((m, i) => <Message key={m.id} message={m} label={m.example && m.role === 'user' ? m.example : ''} canRetry={answerRetryOffered({ last: m === last, first: i === 0, busy: agent.busy, login })} onRetry={agent.retry} isAdmin={agent.isAdmin} latest={m === lastAnswer} />)}
-            </div>
-          ) : <Intro agent={agent} />}
-          <SupportReport signedIn={signedIn} loginHref={loginHref} isAdmin={agent.isAdmin} />
-         </div>
-        </div>
-
-        <div ref={composer} className="border-t px-4 pt-3 pb-4">
-          {agent.repeat && (
-            <div role="status" className="mb-2.5 flex flex-col gap-2 rounded-xl bg-sky-soft px-3.5 py-2.5 text-[13px] leading-relaxed">
-              <p>{REPEAT_PROMPT}</p>
-              <span className="flex flex-wrap gap-2">
-                <button type="button" onClick={agent.jumpToRepeat} className="flex h-8 items-center rounded-lg border bg-background px-3 text-xs font-bold hover:bg-muted">查看上一条回答</button>
-                <button type="button" onClick={() => void agent.sendAnyway()} className="flex h-8 items-center rounded-lg border bg-background px-3 text-xs font-bold hover:bg-muted">仍然发送</button>
-              </span>
-            </div>
-          )}
-          {agent.notice && !login && (
-            <div role="alert" className="mb-2.5 flex flex-col gap-2 rounded-xl bg-coral-soft px-3.5 py-2.5 text-[13px] leading-relaxed">
-              <p><NoticeLine notice={agent.notice} onDone={() => agent.setNotice(null)} /></p>
-              {agent.notice.kind === 'busy' && agent.draft.trim() && !agent.busy && <button type="button" onClick={() => void agent.stopAndSend()} className="flex h-8 items-center gap-1.5 self-start rounded-lg border bg-background px-3 text-xs font-bold hover:bg-muted"><Square className="size-3 fill-current" />停止上一句并发送</button>}
-            </div>
-          )}
-          {agent.readOnly ? (
-            // #901: QQ private chat is off. The history stays to read; asking goes to a new web conversation.
-            <div className="flex flex-col gap-2.5 rounded-2xl border bg-card p-4">
-              <span className="text-[13px] leading-relaxed text-muted-foreground">QQ 私聊问答已经停用，这里只能查看以前的记录。想接着问，可以开一个新对话，或者在群里 @夹夹。</span>
-              <button type="button" onClick={() => { trackEntry(agent, '新对话'); agent.reset(); agent.ask('') }} className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-primary text-sm font-bold text-primary-foreground"><SquarePen className="size-4" />开一个新对话</button>
-            </div>
-          ) : login ? (
-            <div className="flex flex-col gap-2.5 rounded-2xl border bg-card p-4">
-              <span className="text-[15px] font-bold">登录后接着问</span>
-              <span className="text-[13px] leading-relaxed text-muted-foreground">
-                {agent.notice?.kind === 'login' ? agent.notice.text : '访客可以先免费问一次。登录后每天都能问，还能接着追问。'}
-                {agent.draft && ' 你想问的话已经留着，登录回来还在输入框里。'}
-              </span>
-              <LoginCtaLink source="quota_exhausted" href={loginHref} className="press flex h-10 items-center justify-center rounded-xl bg-primary text-sm font-bold text-primary-foreground no-underline">用邮箱登录，不用密码</LoginCtaLink>
-            </div>
-          ) : <>
-            {agent.attached && (
-              <div className="mb-2 flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
-                <FileText className="size-3.5 shrink-0" /><span className="truncate">关于{contextLabel(agent.attached)}</span>
-                <button type="button" aria-label="不带上这一页" title="不带上这一页" onClick={agent.detach} className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-muted"><X className="size-3.5" /></button>
-              </div>
-            )}
-            {agent.queued !== null && (
-              <div className="mb-2 flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
-                <span className="shrink-0">等这句答完再问：</span><span className="truncate">{agent.queued}</span>
-                <button type="button" aria-label="取消排队" title="取消排队" onClick={agent.cancelQueued} className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-muted"><X className="size-3.5" /></button>
-              </div>
-            )}
-            <form onSubmit={e => { e.preventDefault(); void agent.send() }} className="flex items-end gap-2 rounded-2xl border bg-card p-2 focus-within:border-foreground/40">
-              <label htmlFor="agent-input" className="sr-only">问夹夹</label>
-              <textarea id="agent-input" ref={box} rows={1} value={agent.draft} maxLength={MAX_MESSAGE} disabled={locked}
-                onChange={e => agent.setDraft(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void agent.send() } }}
-                placeholder={signedIn ? '问夹夹，Enter 发送' : '问夹夹，访客可以先免费问一次'}
-                className="max-h-40 min-h-10 flex-1 resize-none bg-transparent px-2 py-2 text-[15px] leading-6 outline-none disabled:opacity-50 [field-sizing:content]" />
-              {agent.busy && <button type="button" onClick={agent.stop} aria-label="停止回答" title="停止回答" className="flex size-10 shrink-0 items-center justify-center rounded-xl border hover:bg-muted"><Square className="size-3.5 fill-current" /></button>}
-              {agent.busy && agent.draft.trim() && !agent.queued && <button type="button" onClick={() => void agent.sendQueued()} aria-label="等这句答完再问" title="等这句答完再问" className="flex h-10 shrink-0 items-center justify-center rounded-xl border px-3 text-xs font-bold hover:bg-muted">答完再问</button>}
-              {(!agent.busy || agent.draft.trim()) && <button type="submit" aria-label={agent.busy ? '停掉当前，回答这句' : '发送'} title={locked ? '今天的次数用完了' : agent.busy ? '停掉当前，回答这句' : '发送'} disabled={locked || !agent.draft.trim()} className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground disabled:opacity-35"><ArrowUp className="size-[18px]" /></button>}
-            </form>
-          </>}
-          {!agent.readOnly && <p className="mt-2.5 text-center text-xs text-muted-foreground">{quotaNote(agent.quota)}</p>}
-        </div>
-        <Toaster id={FEEDBACK_TOASTER} style={{ '--width': FEEDBACK_TOAST_WIDTH } as CSSProperties} richColors position="bottom-right" offset={{ bottom: COMPOSER_GAP, right: 16 }} mobileOffset={{ bottom: COMPOSER_GAP, left: 16, right: 16 }} />
-      </aside>
-    </>
+      )}
+      {/* No bottom padding on the scroller itself: the pinned feedback row sticks to the padding edge (#1489). */}
+      <div ref={list} className="min-h-0 flex-1 overflow-y-auto">
+        {empty ? <StartScreen agent={agent} signedIn={signedIn}>{input}</StartScreen> : (
+          <div className="mx-auto flex w-full max-w-200 flex-col gap-5 px-4 pt-6 pb-6 sm:px-6">
+            {agent.thread.map((m, i) => <Message key={m.id} message={m} label={m.example && m.role === 'user' ? m.example : ''} canRetry={answerRetryOffered({ last: m === last, first: i === 0, busy: agent.busy, login })} onRetry={agent.retry} isAdmin={agent.isAdmin} latest={m === lastAnswer} />)}
+            <SupportReport signedIn={signedIn} loginHref={loginHref} isAdmin={agent.isAdmin} />
+          </div>
+        )}
+      </div>
+      {!empty && <div ref={composer} className="shrink-0 border-t bg-background px-4 pt-3 pb-4 sm:px-6"><div className="mx-auto w-full max-w-200">{input}</div></div>}
+      <Toaster id={FEEDBACK_TOASTER} style={{ '--width': FEEDBACK_TOAST_WIDTH } as CSSProperties} richColors position="bottom-right" offset={{ bottom: COMPOSER_GAP, right: 16 }} mobileOffset={{ bottom: COMPOSER_GAP, left: 16, right: 16 }} />
+    </section>
   )
 }
 
-/** #350: 夹夹 is temporarily off or the quota call failed. The entry stays, and this panel retries. */
-function ClosedPanel({ agent, signedIn, loginHref }: { agent: AgentApi; signedIn: boolean; loginHref: string }) {
+/** The empty workspace. Visitors also get one quiet row of real answers from the group, as proof, and the way to the knowledge base. */
+function StartScreen({ agent, signedIn, children }: { agent: AgentApi; signedIn: boolean; children: ReactNode }) {
   return (
-    <aside aria-label="问夹夹" className="fixed inset-0 z-50 flex flex-col bg-background max-lg:transition-[opacity,translate] max-lg:duration-300 max-lg:ease-drawer max-lg:starting:translate-y-8 max-lg:starting:opacity-0 lg:relative lg:inset-auto lg:z-auto lg:h-svh lg:w-(--agent-w) lg:shrink-0 lg:border-l" style={{ '--agent-w': AUTO_WIDTH } as CSSProperties}>
-      <div className="flex h-[calc(4.75rem+1px)] shrink-0 items-center gap-3 border-b px-5">
-        <Mascot mood="calm" size={36} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="font-heading text-lg leading-tight">问夹夹</span>
-          <span className="truncate text-xs text-muted-foreground">暂时连不上</span>
-        </span>
-        <IconButton label="收起问夹夹" onClick={() => agent.setOpen(false)}><PanelRightClose className="size-4" /></IconButton>
+    <div className="mx-auto flex min-h-full w-full max-w-200 flex-col justify-center gap-8 px-4 py-10 sm:px-6 max-sm:justify-start max-sm:gap-6 max-sm:py-6">
+      <div className="flex flex-col items-center gap-3 text-center">
+        <Mascot mood="happy" size={72} className="max-sm:size-14" />
+        <h1 className="max-w-[15em] font-heading text-[40px] leading-[1.15] text-balance break-keep max-sm:text-[26px]">做 agent 卡住了？先问问我。</h1>
+        <p className="max-w-[34em] text-base leading-relaxed text-pretty text-muted-foreground max-sm:text-[15px]">一线 Agent 工程群的实战外脑：先翻群里真实的踩坑、纠偏和面经，再带着出处回答你。</p>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col items-start gap-4 overflow-y-auto px-5 py-8">
-        <Mascot mood="puzzled" size={64} />
-        <h2 className="font-heading text-[26px] leading-tight">暂时连不上夹夹</h2>
-        <p className="text-[15px] leading-relaxed text-muted-foreground">可能是网络或服务暂时出了问题，稍后再试。</p>
-        <button type="button" onClick={agent.retryStatus} className="flex h-10 items-center gap-1.5 rounded-xl border bg-card px-4 text-sm font-bold"><RotateCw className="size-3.5" />重试</button>
-        <SupportReport signedIn={signedIn} loginHref={loginHref} isAdmin={agent.isAdmin} />
+      {children}
+      <div className="grid gap-2.5 sm:grid-cols-2" role="list" aria-label="快速开始">
+        {QUICK_STARTS.map(q => (
+          <button key={q.label} type="button" role="listitem" onClick={() => { trackEntry(agent, '快捷启动', q.label); agent.ask(q.prompt) }}
+            className="group flex items-start gap-3 rounded-2xl border bg-card px-4 py-3.5 text-left transition-[border-color,translate] duration-150 ease-out hover:-translate-y-0.5 hover:border-filo-sky">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-secondary text-foreground"><q.icon className="size-4.5" /></span>
+            <span className="flex min-w-0 flex-col gap-0.5"><span className="text-[15px] font-bold">{q.label}</span><span className="text-[13px] leading-snug text-muted-foreground">{q.note}</span></span>
+          </button>
+        ))}
       </div>
-    </aside>
+      {!signedIn && <RecentPicks />}
+    </div>
+  )
+}
+
+/** 「来自真实群聊的近期精选」: three public answers and the way into the knowledge base. Nothing while they load or fail. */
+function RecentPicks() {
+  const res = useResource<PageData<PublicEntry>>('/api/public/entries?page=1&pageSize=3', { publicOnly: true, validate: hasItems })
+  const items = res.data?.items ?? []
+  if (!items.length) return null
+  return (
+    <section aria-label="来自真实群聊的近期精选" className="flex flex-col gap-3 border-t pt-6">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="text-sm font-bold text-muted-foreground">来自真实群聊的近期精选</h2>
+        <a href="/entries" className="inline-flex shrink-0 items-center gap-1 text-sm font-bold text-link no-underline">浏览完整知识库<ArrowRight className="size-3.5" /></a>
+      </div>
+      <div className="grid gap-3 md:grid-cols-3">{items.slice(0, 3).map(e => <EntryCard key={e.id} entry={entryCard(e)} />)}</div>
+    </section>
+  )
+}
+
+/** The box. Large on the start screen, compact under a conversation; the same rules either way. */
+function Composer({ agent, signedIn, loginHref, login, box, large }: { agent: AgentApi; signedIn: boolean; loginHref: string; login: boolean; box: React.RefObject<HTMLTextAreaElement | null>; large: boolean }) {
+  const locked = sendBlocked(agent.notice) || !agent.available
+  const submit = (e: FormEvent) => { e.preventDefault(); if (large) trackEntry(agent, '首页'); void agent.send() }
+  if (agent.readOnly) return (
+    // #901: QQ private chat is off. The history stays to read; asking goes to a new web conversation.
+    <div className="flex flex-col gap-2.5 rounded-2xl border bg-card p-4">
+      <span className="text-[13px] leading-relaxed text-muted-foreground">QQ 私聊问答已经停用，这里只能查看以前的记录。想接着问，可以开一个新对话，或者在群里 @夹夹。</span>
+      <button type="button" onClick={() => { trackEntry(agent, '新对话'); agent.reset(); agent.ask(''); navigate('/') }} className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-primary text-sm font-bold text-primary-foreground"><SquarePen className="size-4" />开一个新对话</button>
+    </div>
+  )
+  if (login) return (
+    <div className="flex flex-col gap-2.5 rounded-2xl border bg-card p-4">
+      <span className="text-[15px] font-bold">登录后接着问</span>
+      <span className="text-[13px] leading-relaxed text-muted-foreground">
+        {agent.notice?.kind === 'login' ? agent.notice.text : '访客可以先免费问一次。登录后每天都能问，还能接着追问。'}
+        {agent.draft && ' 你想问的话已经留着，登录回来还在输入框里。'}
+      </span>
+      <LoginCtaLink source="quota_exhausted" href={loginHref} className="press flex h-10 items-center justify-center rounded-xl bg-primary text-sm font-bold text-primary-foreground no-underline">用邮箱登录，不用密码</LoginCtaLink>
+    </div>
+  )
+  return (
+    <div className="flex flex-col gap-2">
+      {agent.repeat && (
+        <div role="status" className="flex flex-col gap-2 rounded-xl bg-sky-soft px-3.5 py-2.5 text-[13px] leading-relaxed">
+          <p>{REPEAT_PROMPT}</p>
+          <span className="flex flex-wrap gap-2">
+            <button type="button" onClick={agent.jumpToRepeat} className="flex h-8 items-center rounded-lg border bg-background px-3 text-xs font-bold hover:bg-muted">查看上一条回答</button>
+            <button type="button" onClick={() => void agent.sendAnyway()} className="flex h-8 items-center rounded-lg border bg-background px-3 text-xs font-bold hover:bg-muted">仍然发送</button>
+          </span>
+        </div>
+      )}
+      {agent.notice && (
+        <div role="alert" className="flex flex-col gap-2 rounded-xl bg-coral-soft px-3.5 py-2.5 text-[13px] leading-relaxed">
+          <p><NoticeLine notice={agent.notice} onDone={() => agent.setNotice(null)} /></p>
+          {agent.notice.kind === 'busy' && agent.draft.trim() && !agent.busy && <button type="button" onClick={() => void agent.stopAndSend()} className="flex h-8 items-center gap-1.5 self-start rounded-lg border bg-background px-3 text-xs font-bold hover:bg-muted"><Square className="size-3 fill-current" />停止上一句并发送</button>}
+        </div>
+      )}
+      {agent.queued !== null && (
+        <div className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
+          <span className="shrink-0">等这句答完再问：</span><span className="truncate">{agent.queued}</span>
+          <button type="button" aria-label="取消排队" title="取消排队" onClick={agent.cancelQueued} className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-muted"><X className="size-3.5" /></button>
+        </div>
+      )}
+      <form onSubmit={submit} className={`flex flex-col border bg-card focus-within:ring-4 focus-within:ring-ring/30 ${large ? 'rounded-[26px] border-[1.5px] border-filo-ink shadow-[0_24px_48px_-32px_rgba(37,45,110,0.65)] dark:border-primary/70' : 'rounded-2xl focus-within:border-foreground/40'}`}>
+        {agent.attached && (
+          <div className="flex px-3 pt-3">
+            <span className="flex max-w-full items-center gap-1.5 rounded-full bg-secondary py-1 pr-1 pl-2.5 text-xs">
+              <FileText className="size-3.5 shrink-0" /><span className="truncate">带着{contextLabel(agent.attached)}</span>
+              <button type="button" aria-label="不带上这一页" title="不带上这一页" onClick={agent.detach} className="flex size-5 shrink-0 items-center justify-center rounded-full hover:bg-background"><X className="size-3" /></button>
+            </span>
+          </div>
+        )}
+        <label htmlFor="agent-input" className="sr-only">问夹夹</label>
+        <textarea id="agent-input" ref={box} rows={1} value={agent.draft} maxLength={MAX_MESSAGE} disabled={locked && !!agent.notice}
+          onChange={e => agent.setDraft(e.target.value)}
+          onKeyDown={e => { if (sendsOnEnter(e)) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }}
+          enterKeyHint="send"
+          placeholder={signedIn ? '描述你卡住的地方，Enter 发送，Shift+Enter 换行' : '问夹夹，访客可以先免费问一次'}
+          className={`w-full resize-none bg-transparent px-4 pt-3 leading-relaxed outline-none [field-sizing:content] placeholder:text-muted-foreground/70 disabled:opacity-50 ${large ? 'max-h-60 min-h-24 text-lg max-sm:min-h-16 max-sm:text-base' : 'max-h-48 min-h-11 text-[15px]'}`} />
+        <div className="flex items-center gap-2 px-2.5 pt-1 pb-2.5">
+          <button type="button" disabled aria-label="附件和链接（即将开放）" title="附件和链接（即将开放）" className="flex size-9 items-center justify-center rounded-xl text-muted-foreground disabled:opacity-40"><Paperclip className="size-4" /></button>
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{quotaNote(agent.quota)}</span>
+          {agent.busy && <button type="button" onClick={agent.stop} aria-label="停止回答" title="停止回答" className="flex size-10 shrink-0 items-center justify-center rounded-xl border hover:bg-muted"><Square className="size-3.5 fill-current" /></button>}
+          {agent.busy && agent.draft.trim() && !agent.queued && <button type="button" onClick={() => void agent.sendQueued()} aria-label="等这句答完再问" title="等这句答完再问" className="flex h-10 shrink-0 items-center justify-center rounded-xl border px-3 text-xs font-bold hover:bg-muted">答完再问</button>}
+          {(!agent.busy || agent.draft.trim()) && <button type="submit" aria-label={agent.busy ? '停掉当前，回答这句' : '发送'} title={sendBlocked(agent.notice) ? '今天的次数用完了' : agent.busy ? '停掉当前，回答这句' : '发送'} disabled={locked || !agent.draft.trim()} className={`flex shrink-0 items-center justify-center bg-primary text-primary-foreground disabled:opacity-35 ${large ? 'size-11 rounded-full' : 'size-10 rounded-xl'}`}><ArrowUp className="size-[18px]" /></button>}
+        </div>
+      </form>
+    </div>
+  )
+}
+
+/** #350: 夹夹 is temporarily off or the quota call failed. The entry stays, and this screen retries. */
+function Unavailable({ agent, signedIn, loginHref }: { agent: AgentApi; signedIn: boolean; loginHref: string }) {
+  return (
+    <section aria-label="问夹夹" className="mx-auto flex w-full max-w-200 flex-1 flex-col items-start justify-center gap-4 px-6 py-12">
+      <Mascot mood="puzzled" size={64} />
+      <h1 className="font-heading text-[28px] leading-tight">暂时连不上夹夹</h1>
+      <p className="text-[15px] leading-relaxed text-muted-foreground">可能是网络或服务暂时出了问题，稍后再试。整理好的答案在<a href="/entries" className="font-bold text-link">知识库</a>里照常可以看。</p>
+      <button type="button" onClick={agent.retryStatus} className="flex h-10 items-center gap-1.5 rounded-xl border bg-card px-4 text-sm font-bold"><RotateCw className="size-3.5" />重试</button>
+      <SupportReport signedIn={signedIn} loginHref={loginHref} isAdmin={agent.isAdmin} />
+    </section>
   )
 }
 
@@ -371,6 +365,7 @@ function IconButton({ label, onClick, children }: { label: string; onClick: () =
   return <button type="button" aria-label={label} title={label} onClick={onClick} className="flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground">{children}</button>
 }
 
+
 function WaitLine({ phase, startedAt }: { phase: WaitPhase; startedAt: number }) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -380,7 +375,16 @@ function WaitLine({ phase, startedAt }: { phase: WaitPhase; startedAt: number })
   return <span role="status" className="tabular-nums">{waitLabel(phase, now - startedAt)}</span>
 }
 
-/** One chat bubble. Also used for the answer under the /search results (#731). */
+function CopyAnswer({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text) } catch { toast.error('没能复制', { toasterId: FEEDBACK_TOASTER }); return }
+    setCopied(true); window.setTimeout(() => setCopied(false), 1500)
+  }
+  return <button type="button" aria-label={copied ? '已复制' : '复制回答'} title={copied ? '已复制' : '复制回答'} onClick={() => void copy()} className="flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted max-sm:size-11">{copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}</button>
+}
+
+/** One chat bubble: thinking, live tool steps, the answer text and its cards, in the order they arrive. Also used for the answer under the /search results (#731). */
 export function Message({ message: m, label, canRetry, onRetry, isAdmin, latest = false }: { message: AgentMessage; label: string; canRetry: boolean; onRetry: () => void; isAdmin: boolean; latest?: boolean }) {
   const [rowHeight, setRowHeight] = useState(FEEDBACK_ROW_H)
   if (m.role === 'user') return (
@@ -390,19 +394,23 @@ export function Message({ message: m, label, canRetry, onRetry, isAdmin, latest 
     </div>
   )
   const reserve = latest && m.state === 'done' && !!m.text && !m.fixed
+  const live = m.state === 'streaming'
   return (
     <div id={`agent-msg-${m.id}`} data-agent-answer={latest ? 'latest' : undefined} className="flex items-start gap-2.5 transition-[opacity,translate] duration-200 ease-out starting:translate-y-1.5 starting:opacity-0">
       <Mascot mood={m.state === 'failed' ? 'puzzled' : 'calm'} size={30} className="mt-0.5" />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div style={reserve ? { paddingBottom: rowHeight + BUBBLE_PAD_Y } : undefined} className="prose-roomy rounded-[4px_18px_18px_18px] bg-sky-soft px-4 py-3">
-          {m.state === 'streaming' && !m.text && <span className="mb-2 flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /><WaitLine phase={m.phase ?? 'thinking'} startedAt={m.startedAt ?? Date.now()} /></span>}
-          {m.state === 'streaming' && !!m.text && <span className="mb-2 flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />{OUTPUTTING}</span>}
-          {m.text ? <SafeText text={m.text} onLink={(href, title) => { const source = citedSource(href, location.origin); if (source) report(sourceClickEvent({ ...source, title }, isAdmin)) }} /> : m.state === 'streaming'
+          {m.run && <ThinkingBlock thinking={m.run.thinking} />}
+          {m.run && <ToolTimeline tools={m.run.tools} live={live} />}
+          {live && !m.text && !m.run && <span className="mb-2 flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /><WaitLine phase={m.phase ?? 'thinking'} startedAt={m.startedAt ?? Date.now()} /></span>}
+          {live && !!m.text && <span className="mb-2 flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />{OUTPUTTING}</span>}
+          {m.text ? <SafeText text={m.text} onLink={(href, title) => { const source = citedSource(href, location.origin); if (source) report(sourceClickEvent({ ...source, title }, isAdmin)) }} /> : live
             ? null
             : m.state === 'stopped' ? <span className="text-sm text-muted-foreground">这一句没有答完。</span> : <span className="text-sm text-muted-foreground">没有收到回答。</span>}
-          {!!m.toolCalls?.length && <Suspense fallback={null}><ToolCallCards calls={m.toolCalls} /></Suspense>}
+          {!!m.run?.activities.length && <ActivityCards activities={m.run.activities} />}
         </div>
         {m.state === 'done' && m.text && !m.fixed && <AnswerFeedback isAdmin={isAdmin} threadId={m.threadId} messageId={m.trackId || m.id} turnId={m.trackId} latest={latest} nudge={m.nudge === true} rowHeight={rowHeight} onRowHeight={setRowHeight} />}
+        {m.state === 'done' && m.text && !latest && <CopyAnswer text={m.text} />}
         {m.state === 'stopped' && <span className="text-xs text-muted-foreground">已停止</span>}
         {m.state === 'failed' && (
             <span className="flex items-center gap-2 text-xs text-muted-foreground">{m.reason === 'timeout' ? TIMED_OUT : '回答中断了'}
@@ -414,64 +422,7 @@ export function Message({ message: m, label, canRetry, onRetry, isAdmin, latest 
   )
 }
 
-/** The empty panel: who 夹夹 is, what to ask here, and questions members already asked. */
-function Intro({ agent }: { agent: AgentApi }) {
-  const asked = useResource<PageData<Conversation>>('/api/public/conversations?page=1&pageSize=3&view=qa', { publicOnly: true, validate: hasItems })
-  const examples = (asked.data?.items ?? []).flatMap(c => c.kind === 'qa' ? [c] : [])
-  return (
-    <div className="flex flex-col gap-7">
-      <div className="flex flex-col items-start gap-3">
-        <Mascot mood="curious" size={64} />
-        <h2 className="font-heading text-[26px] leading-tight">有问题，直接问我</h2>
-        <p className="text-[15px] leading-relaxed text-muted-foreground">我是夹夹，群里的 AI 助手。我会先翻已经整理好的答案和群里的公开讨论，再带着出处回答你；想深入的，可以让我展开讲，或者整理成你自己的笔记。</p>
-      </div>
-      <section className="flex flex-col gap-2">
-        <h3 className="text-[13px] font-bold text-muted-foreground">{agent.attached ? '关于这一页，可以这样问' : '试试这样问'}</h3>
-        {suggestions(agent.attached).map(s => (
-          <button key={s.prompt} type="button" title={s.prompt} onClick={() => { trackEntry(agent, '推荐问题'); agent.ask(s.prompt) }} className="flex items-center gap-2.5 rounded-xl border bg-card px-3.5 py-2.5 text-left text-sm hover:border-filo-sky">
-            <Sparkles className="size-3.5 shrink-0 text-muted-foreground" />{s.label}
-          </button>
-        ))}
-      </section>
-      {!!examples.length && (
-        <section className="flex flex-col gap-2">
-          <h3 className="text-[13px] font-bold text-muted-foreground">群友问过我</h3>
-          {examples.map(c => (
-            <button key={c.id} type="button" onClick={() => { trackEntry(agent, '示例'); agent.showExample(publicText(c.question.text), publicText(c.answer.text), `${c.question.speaker} ${beijingTime(c.question.t)} 问过`) }} className="flex flex-col gap-1 rounded-xl bg-secondary/60 px-3.5 py-2.5 text-left hover:bg-secondary">
-              <span className="line-clamp-2 text-sm leading-relaxed">{excerpt(c.question.text, 70)}</span>
-              <span className="text-xs text-muted-foreground">看夹夹当时怎么回答 →</span>
-            </button>
-          ))}
-        </section>
-      )}
-    </div>
-  )
-}
-
-/** Filo in the bottom-right corner while the panel is closed. Shown only from 1440, where the gutter
- * beside the 1240px page frame holds it; narrower it covers the right column and the footer, and the
- * header button opens the panel (#824). */
-export function AgentLauncher({ agent }: { agent: AgentApi }) {
-  if (!agent.shown || agent.open) return null
-  return (
-    <button type="button" onClick={() => { trackEntry(agent, '右下角'); agent.setOpen(true) }} aria-label="打开问夹夹" title="问夹夹"
-      className="group fixed right-6 bottom-6 z-30 hidden items-center gap-2 rounded-full border bg-card py-1.5 pr-4.5 pl-1.5 shadow-[0_12px_32px_-12px_rgba(37,45,110,0.45)] transition-[scale,border-color] duration-150 ease-out hover:border-filo-sky min-[1440px]:flex">
-      <Mascot mood="happy" size={44} /><span className="text-[15px] font-bold">问夹夹</span>
-    </button>
-  )
-}
-
-/** The header button that opens the panel; the open panel closes itself. */
-export function AgentToggle({ agent, wide = false }: { agent: AgentApi; wide?: boolean }) {
-  if (!agent.shown || agent.open) return null
-  return (
-    <button type="button" onClick={() => { trackEntry(agent, wide ? '侧栏' : '顶栏'); agent.setOpen(true) }} aria-label="问夹夹" className={`flex h-11 items-center gap-2 rounded-xl border bg-card px-3.5 text-[15px] font-bold hover:border-filo-sky max-sm:h-9 max-sm:px-2 ${wide ? 'w-full justify-center' : ''}`}>
-      <Sparkles aria-hidden="true" className="size-4" /><span className={wide ? '' : 'hidden lg:inline'}>问夹夹</span>
-    </button>
-  )
-}
-
-/** One button on the empty 面经 page (#1335): opens the panel with a question about how to submit. Nothing when 问夹夹 is unavailable. */
+/** One button on the empty 面经 page (#1335): opens the workspace with a question about how to submit. Nothing when 问夹夹 is unavailable. */
 export function AskHowToSubmit({ prompt }: { prompt: string }) {
   const agent = useAgent()
   if (!agent?.available) return null
@@ -482,15 +433,18 @@ export function AskHowToSubmit({ prompt }: { prompt: string }) {
   )
 }
 
-/** "问夹夹" entries on a page: open the panel with a question about this page filled in. */
+/** 「带这篇问夹夹」 on a content page: carries `{ kind, id, title }` into the workspace, with a question filled in or none. */
 export function AskChips({ context, className = '' }: { context: AgentContext; className?: string }) {
   const agent = useAgent()
   if (!agent?.available) return null
+  const go = (prompt: string, entry: string) => { trackEntry(agent, entry, PAGE_KIND[context.kind]); agent.ask(prompt, context) }
   return (
     <div className={`flex flex-wrap items-center gap-2 ${className}`}>
-      <span className="flex items-center gap-1.5 text-sm text-muted-foreground"><Mascot mood="calm" size={24} />问夹夹</span>
+      <button type="button" onClick={() => go('', '带这篇问')} className="press inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-sm font-bold text-primary-foreground">
+        <Sparkles className="size-4" aria-hidden />带这篇问夹夹
+      </button>
       {suggestions(context).map(s => (
-        <button key={s.label} type="button" onClick={() => { trackEntry(agent, '页面', PAGE_KIND[context.kind]); agent.ask(s.prompt, context) }} className="h-9 rounded-full border bg-card px-3.5 text-sm hover:border-filo-sky">{s.label}</button>
+        <button key={s.label} type="button" onClick={() => go(s.prompt, '页面')} className="h-10 rounded-full border bg-card px-3.5 text-sm hover:border-filo-sky">{s.label}</button>
       ))}
     </div>
   )

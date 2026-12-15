@@ -53,7 +53,7 @@ test('umami before-send agrees with isAdminPath on every path', () => {
 })
 
 test('post-login redirect agrees with isAdminPath on every path', () => {
-  for (const [p, admin] of CASES) assert.equal(safeNext(p) === '/home', admin, p)
+  for (const [p, admin] of CASES) assert.equal(safeNext(p) === '/', admin, p)
 })
 
 test('a single isAdminPath definition exists in src', async () => {
