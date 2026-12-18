@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createFauxCore, fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
-import { TOOL_LIMIT_RESULT, WEB_ANSWER_BUDGET_TOKENS, WEB_TOOL_CALL_LIMIT, budgetNote, toolGate, wantsDetail } from '../src/web-agent/turn-budget.js';
+import { TOOL_LIMIT_RESULT, WEB_ANSWER_BUDGET_TOKENS, WEB_TOOL_CALL_LIMIT, budgetNote, toolGate, wantsBrief, wantsDetail } from '../src/web-agent/turn-budget.js';
 import { runAgentTurn } from '../src/web-agent/edge-ask.js';
 
 // #1332: the per-turn answer-length note and tool-call cap, offline.
@@ -121,4 +121,73 @@ test('wantsDetail: 完整地介绍 / 具体的步骤 / 具体咋做 expand; look
   for (const q of ['这个完整吗', '内容是否完整', '完整性怎么样', '怎么学 agent', '我的简历怎么写', 'step by step 怎么做', '这个具体吗']) assert.equal(wantsDetail(q), false, q);
   // Known trade-off kept: factual 「具体怎么…」 questions still expand.
   for (const q of ['具体怎么收费', '具体怎么回事']) assert.equal(wantsDetail(q), true, q);
+});
+
+// #36: explicit brief / one-sentence asks must not receive the "3～5 点" bullet instruction.
+test('#36 budgetNote gives a concise note for explicit brief asks without overriding expand or default cases', () => {
+  for (const q of [
+    '这篇讲的是什么？一句话概括',
+    '你好，请用一句话介绍你自己',
+    '只要结论，别展开',
+    '简短回答，不要展开',
+    '简短回答，不超过两句话',
+    '不用太详细，简短概括一下这篇文章的重点',
+    '长话短说，讲讲 MCP',
+    'TL;DR what is Agent Harness',
+    '简洁总结一下核心差异',
+    '请给出极简版回答',
+    '不要急着下结论，简短说说双方观点',
+    '不需要写结论，一句话总结核心观点',
+    'briefly explain MCP',
+    'I have no idea what MCP is, briefly explain it',
+    "I don't get it explain briefly",
+  ]) {
+    assert.equal(wantsBrief(q), true, q);
+    const note = budgetNote(q);
+    assert.doesNotMatch(note, /3～5 点/, `${q} => ${note}`);
+    assert.doesNotMatch(note, /需要展开/, `${q} => ${note}`);
+    assert.match(note, /简短|一两句/, `${q} => ${note}`);
+  }
+  for (const q of ['不要太简单，详细讲讲 Agent Harness', '别太短，展开说说', '详细展开讲一下 MCP 协议', '帮我看下 https://github.com/example-org/example-agent']) {
+    assert.equal(wantsBrief(q), false, q);
+    assert.match(budgetNote(q), /需要展开/, q);
+  }
+  // DETAIL_DENY (#1450) only cancels expansion back to the default 3～5 点 tier; casual openers, code adjectives, and BRIEF_DENY also stay default.
+  for (const q of [
+    '不用太详细',
+    '不用太详细，给我 3 点建议',
+    '代码里别写完整路径，帮我改脚本',
+    '不要太详细，但也不用一句话概括',
+    '不用一句话概括',
+    '别只给结论，帮我分析下原因',
+    '不要直接给结论，先讲推导过程',
+    '别上来直接给结论，先分析条件',
+    '不用两三句话带过，讲清楚机制',
+    '不用言简意赅，把背景讲清楚',
+    '不要极简回答，讲讲权衡',
+    'Do not keep it brief, walk me through the tradeoffs',
+    "Don't give me a short answer, explain how the scheduler works",
+    "Don't summarize this briefly, cover the failure modes",
+    "Don't explain it in one sentence, walk through the lifecycle",
+    'No one-sentence answer please, explain the architecture',
+    'No TL;DR, explain the full picture',
+    '极简版 Linux 发行版有哪些推荐？',
+    '如何做一个极简版的 Redis？',
+    '给我一个极简版 Dockerfile',
+    'MCP 和 Function Calling 有什么区别',
+    '怎么简单实现一个 HTTP 服务器',
+    '这个概念简单吗',
+    '不要太简短，讲讲原理',
+    '如何写出简洁可维护的 TypeScript 架构？',
+    '接口怎么设计才简洁又好扩展？',
+    '帮我把这套配置精简一下，顺便分析哪里冗余',
+    '这个协议的简短历史背景是什么，为什么后来演进成这样？',
+    '能简单讲讲 Transformer 注意力机制吗？',
+    '简单介绍一下微服务的服务发现',
+    '论文里有一句话我没看懂：「Attention is all you need」，帮我分析背后的推导',
+    'The paper briefly mentions LoRA rank; how does initialization interact with it?',
+  ]) {
+    assert.equal(wantsBrief(q), false, q);
+    assert.match(budgetNote(q), /3～5 点/, q);
+  }
 });
