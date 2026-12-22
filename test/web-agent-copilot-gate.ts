@@ -28,7 +28,7 @@ const TOKEN = 'w'.repeat(43);
 function open() {
   const db = openMigratedDb();
   db.prepare("INSERT INTO users(id, email, created_at, status) VALUES (?,?,?,'active')").run('user-1', 'a@example.org', T);
-  db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(crypto.createHash('sha256').update(TOKEN).digest('hex'), 'user-1', T, '2026-12-15T00:00:00.000Z', T);
+  db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(crypto.createHash('sha256').update(TOKEN).digest('hex'), 'user-1', T, '2099-01-01T00:00:00.000Z', T);
   return { db, close: () => db.close() };
 }
 const env = (store: { db: DatabaseSync }, over: Record<string, unknown> = {}) => ({ DB: fakeD1(store.db), ALLOWED_HOSTS: HOST, ACCOUNT_SECRET: SECRET, WEB_AGENT_AT_EDGE: '1', COPILOTKIT_AT_EDGE: '1', WEB_AGENT_GUEST_IP_DAILY: '1', ...over });

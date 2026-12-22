@@ -146,7 +146,7 @@ test('quota exhausted is a quota_exceeded run error', async () => {
   const store = open();
   store.db.prepare("INSERT INTO users(id, email, created_at, status) VALUES (?,?,?,'active')").run('user-q', 'q@example.org', '2026-10-15T02:00:00.000Z');
   const token = 'q'.repeat(43);
-  store.db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run((await import('node:crypto')).createHash('sha256').update(token).digest('hex'), 'user-q', '2026-10-15T02:00:00.000Z', '2026-12-15T00:00:00.000Z', '2026-10-15T02:00:00.000Z');
+  store.db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run((await import('node:crypto')).createHash('sha256').update(token).digest('hex'), 'user-q', '2026-10-15T02:00:00.000Z', '2099-01-01T00:00:00.000Z', '2026-10-15T02:00:00.000Z');
   const e = { ...env(store), WEB_AGENT_DAILY_LIMIT: '1' };
   const ask = async () => ({ text: '回答' });
   const run = () => handleAgui(new Request(`https://${HOST}/api/agent/ag-ui`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: `qb_user=${token}`, 'x-real-ip': '198.51.100.30' }, body: JSON.stringify(input('登录用户问')) }), req => handleWebAgent(req, e, { now: () => NOW, ask }));

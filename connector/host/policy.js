@@ -3,6 +3,7 @@
 import { actionKind } from "../lib/protocol.js";
 import { groupSendAllowed } from "../lib/mode.js";
 import { bindReplyAllowed } from "../lib/private-bind.js";
+import { perkReplyAllowed } from "../lib/perk-passphrase.js";
 
 /** Staging may only answer people who wrote to the bot privately this recently (binding replies). */
 export const REPLY_WINDOW_MS = 10 * 60_000;
@@ -47,7 +48,8 @@ export function stagingRefusal(action, params, groups, recent, now = Date.now())
 export function refusal(action, params, { env, groups = [], recent, now = Date.now(), cloudGroups, cloudMessages, binders, botGroups = [] }) {
   if (actionKind(action) !== "read" && !groupSendAllowed(action, params, cloudGroups)
     && !(cloudMessages && cloudMessages.allows(action, params, cloudGroups))
-    && !bindReplyAllowed(action, params, binders, botGroups, now)) return "not_allowed";
+    && !bindReplyAllowed(action, params, binders, botGroups, now)
+    && !perkReplyAllowed(action, params, recent, botGroups, now)) return "not_allowed";
   if (env === "staging") return stagingRefusal(action, params, groups, recent, now);
   return undefined;
 }

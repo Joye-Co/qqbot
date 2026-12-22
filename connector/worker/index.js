@@ -29,6 +29,7 @@ import { DEFAULT_RATE_LIMIT, createRateLimiter } from "../../src/rate-limit.js";
 import { GROUP_AGENT_DEFAULT } from "../../src/model-aliases.js";
 import { handleMedia } from "./media.js";
 import { BindReplies, bindReplyParams, bindReplyKind, bindingState, handlePrivateBind, publicGroupList } from "../lib/private-bind.js";
+import { PerkReplies, perkReplyParams, plainPrivateText } from "../lib/perk-passphrase.js";
 
 const empty = (status) => new Response(null, { status });
 /** #878: /refusal and /reply-blocklist carry their arguments; the other commands are the whole text. */
@@ -45,9 +46,29 @@ const sha256 = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-2
 // qqbot_strict_image_read（#976）：see_image 先用它，NapCat 核对图片属于本群这条消息后直接给字节，转发程序传进 R2。只读。
 // get_msg（#881）：群 DO 按 bot 的规则读这一轮引用的原消息（get_forward_msg 读合并转发）。只读。
 // upload_group_file（#882）：群 DO 回发本群存档文件，只带 r2Key，转发程序自己取字节落临时文件（lib/mode.js）。
+// get_group_info：只读群聚合信息（仅返回 group_name、member_count、max_member_count，剥离其他字段）。
 // #880、#882：三个严格文档动作都是读取。群 DO 读附件、存档群文件时用，转发程序把读出的字节传进 R2，只回 r2Key（connector/host/media.js）。
-const ACT_ACTIONS = new Set(["get_login_info", "get_group_msg_history", "get_msg", "get_forward_msg", "get_group_member_info", "get_image",
+const ACT_ACTIONS = new Set(["get_login_info", "get_group_info", "get_group_msg_history", "get_msg", "get_forward_msg", "get_group_member_info", "get_image",
   "qqbot_strict_image_read", "qqbot_strict_document_capability", "qqbot_strict_document_notice", "qqbot_strict_document_read", "send_group_msg", "send_group_forward_msg", "upload_group_file"]);
+
+/** get_group_info 只放行正整数 group_id（及可选布尔 no_cache），响应只留群名与聚合人数。 */
+function groupInfoParams(params) {
+  if (!params || typeof params !== "object" || Array.isArray(params)) return null;
+  const raw = params.group_id;
+  const groupId = typeof raw === "number" ? raw : (typeof raw === "string" && /^[1-9][0-9]{0,18}$/.test(raw) ? Number(raw) : NaN);
+  if (!Number.isSafeInteger(groupId) || groupId <= 0) return null;
+  return typeof params.no_cache === "boolean" ? { group_id: groupId, no_cache: params.no_cache } : { group_id: groupId };
+}
+
+function sanitizeGroupInfo(result) {
+  if (!result || typeof result !== "object" || !result.data || typeof result.data !== "object" || Array.isArray(result.data)) return result;
+  const { group_name, member_count, max_member_count } = result.data;
+  const data = {};
+  if (typeof group_name === "string") data.group_name = group_name;
+  if (typeof member_count === "number" && Number.isFinite(member_count)) data.member_count = member_count;
+  if (typeof max_member_count === "number" && Number.isFinite(max_member_count)) data.max_member_count = max_member_count;
+  return { ...result, data };
+}
 
 /** 公网边缘会加上的头。/act 拒绝它们，避免拿着密钥从浏览器或公网直接发。/connect 和 /stats 不拒绝：转发程序就在公网上。 */
 function edgeAnnotated(request) {
@@ -114,8 +135,10 @@ export class Router {
     this.fortunes = new Set();
     // #852 绑定码私信：放行登记只在内存，一条回复用一次。绑定处理一条接一条，「确认」不会跑到码的前面。
     this.bindReplies = new BindReplies(this.now);
+    this.perkReplies = new PerkReplies(this.now);
     this.bindChain = Promise.resolve();
     this.makeBinder = deps.binder ?? (async (env, act, now) => (await import("./bind.js")).cloudBinder(env, act, now));
+    this.claimPerk = typeof deps.perkClaim === "function" ? deps.perkClaim : null;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS seen (key TEXT PRIMARY KEY, at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS seen_at ON seen(at);
       CREATE TABLE IF NOT EXISTS daily (day TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, lat_sum INTEGER NOT NULL, lat_max INTEGER NOT NULL, PRIMARY KEY(day, kind));
@@ -300,12 +323,33 @@ export class Router {
   privateMessage(frame) {
     const event = frame.event;
     if (!event || event.post_type !== "message" || event.message_type !== "private") return false;
-    if (bindingState(this.env) !== "on") return true;
+    const bindOn = bindingState(this.env) === "on";
+    const perkOn = typeof this.claimPerk === "function";
+    if (!bindOn && !perkOn) return true;
     const env = this.env;
     const environment = env.ENVIRONMENT === "staging" ? "staging" : "production";
     const count = (kind) => this.bump(kind);
     const act = (req) => this.act(req);
     this.bindChain = this.bindChain.then(async () => {
+      if (perkOn) {
+        const qqId = Number(event?.user_id);
+        const text = plainPrivateText(event);
+        if (text !== null && Number.isSafeInteger(qqId) && qqId > 0) {
+          let claim;
+          try { claim = await this.claimPerk(qqId, text); } catch { count("perk_claim_failed"); claim = null; }
+          if (claim?.status === "hit" && typeof claim.reply === "string") {
+            const allowedGroups = Array.isArray(claim.groups) ? claim.groups.map(Number).filter((g) => Number.isSafeInteger(g) && g > 0) : [];
+            const params = perkReplyParams(event, claim.reply, allowedGroups, claim.matchedGroup, env.BIND_REPLY);
+            if (!this.perkReplies.allow(params.user_id, params.group_id, claim.reply)) { count("perk_claim_reply_rejected"); return; }
+            const res = await this.act({ action: "send_private_msg", params });
+            count(res?.code === CODES.OK ? "perk_claim_hit" : "perk_claim_reply_failed");
+            return;
+          }
+          if (claim?.status === "denied_not_member") { count("perk_claim_denied_not_member"); return; }
+          if (claim?.status === "lookup_failed") { count("perk_claim_lookup_failed"); return; }
+        }
+      }
+      if (!bindOn) return;
       let binder;
       try { binder = await this.makeBinder(env, act, this.now); } catch { count("bind_failed"); return; }
       await handlePrivateBind({
@@ -560,8 +604,13 @@ export class Router {
     if (!body || typeof body !== "object" || Array.isArray(body) || !ACT_ACTIONS.has(body.action)) {
       return json(200, { code: CODES.REFUSED, error: "invalid action" });
     }
-    const result = await this.act({ action: body.action, params: body.params ?? {}, timeoutMs: body.timeoutMs });
-    return json(200, result);
+    let params = body.params ?? {};
+    if (body.action === "get_group_info") {
+      params = groupInfoParams(body.params);
+      if (!params) return json(200, { code: CODES.REFUSED, error: "invalid action" });
+    }
+    const result = await this.act({ action: body.action, params, timeoutMs: body.timeoutMs });
+    return json(200, body.action === "get_group_info" ? sanitizeGroupInfo(result) : result);
   }
 
   /**
@@ -575,7 +624,7 @@ export class Router {
     const kind = actionKind(action);
     const groups = cloudGroupSet(this.env?.CLOUD_GROUPS);
     if (kind === "send" && !groupSendAllowed(action, params, groups) && !this.cloudMessages.allows(action, params, groups)
-      && !this.bindReplies.take(action, params)) { this.bump("refused_send"); return { code: CODES.REFUSED, error: "not allowed" }; }
+      && !this.bindReplies.take(action, params) && !this.perkReplies.take(action, params)) { this.bump("refused_send"); return { code: CODES.REFUSED, error: "not allowed" }; }
     if (kind === "send") this.bump("cloud_send");
     const ws = this.ctx.getWebSockets().find((s) => s.deserializeAttachment()?.connectorId);
     if (!ws || ws.deserializeAttachment().napcat !== true) return { code: CODES.NOT_CONNECTED };

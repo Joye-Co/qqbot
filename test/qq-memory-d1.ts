@@ -68,7 +68,7 @@ test('a bound member chats in the QQ thread using D1 directly and fetch is never
   try {
     db.prepare("INSERT INTO users(id, email, created_at, status) VALUES (?,?,?,'active')").run('user-1', 'a@example.org', T);
     const token = 'm'.repeat(43);
-    db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(crypto.createHash('sha256').update(token).digest('hex'), 'user-1', T, '2026-12-15T00:00:00.000Z', T);
+    db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(crypto.createHash('sha256').update(token).digest('hex'), 'user-1', T, '2099-01-01T00:00:00.000Z', T);
     db.prepare("INSERT INTO qq_bindings(user_id,qq_id,status,bound_at) VALUES (?,?,'bound',?)").run('user-1', QQ, T);
     db.prepare('INSERT INTO group_membership VALUES (?,1,?)').run(QQ, T);
     db.prepare("INSERT INTO conversation_turns (scope, id, time, question, answer, epoch, outcome) VALUES (?,?,?,?,?,0,'answer')").run(`private:${QQ}`, 'qq-1', '2026-10-14T00:00:00.000Z', 'QQ 里问过的问题', 'QQ 里的回答');
