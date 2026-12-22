@@ -49,13 +49,13 @@ function setup() {
   const hash = (t: string) => crypto.createHash('sha256').update(t).digest('hex');
   for (const id of ['uA', 'uB', 'uW'] as const) {
     raw.prepare("INSERT INTO users(id, email, created_at, status) VALUES (?,?,?,'active')").run(id, `${id}@example.org`, T);
-    raw.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(hash(TOKEN[id]), id, T, '2026-12-24T00:00:00.000Z', T);
+    raw.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(hash(TOKEN[id]), id, T, '2099-01-01T00:00:00.000Z', T);
   }
   for (const [user, qq] of [['uA', A], ['uB', B]] as const) {
     raw.prepare("INSERT INTO qq_bindings(user_id,qq_id,status,bound_at) VALUES (?,?,'bound',?)").run(user, Number(qq), T);
     raw.prepare('INSERT INTO group_membership VALUES (?,1,?)').run(Number(qq), T);
   }
-  raw.prepare('INSERT INTO admin_sessions VALUES (?,?)').run(tokenHash(ADMIN), '2026-12-24T00:00:00.000Z');
+  raw.prepare('INSERT INTO admin_sessions VALUES (?,?)').run(tokenHash(ADMIN), '2099-01-01T00:00:00.000Z');
   const sql = d1Sql(fakeD1(raw));
   return { raw, sql, d1: fakeD1(raw) };
 }

@@ -295,7 +295,7 @@ test('every turn after quota is logged whole to the bucket: guests too, with the
 test('an account session gets a thread, and WEB_AGENT_AT_EDGE does not proxy', async () => {
   const { store } = open();
   const token = 'w'.repeat(43);
-  store.db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(crypto.createHash('sha256').update(token).digest('hex'), 'user-1', T, '2026-12-15T00:00:00.000Z', T);
+  store.db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(crypto.createHash('sha256').update(token).digest('hex'), 'user-1', T, '2099-01-01T00:00:00.000Z', T);
   const env = agentEnv(store.db, { WEB_AGENT_DAILY_LIMIT: '20' });
   const ask = async () => ({ text: '登录后的回答' });
   const res = await handleWebAgent(new Request(`https://${HOST}/api/agent/chat`, {
@@ -320,7 +320,7 @@ test('an account session gets a thread, and WEB_AGENT_AT_EDGE does not proxy', a
 test('#901: quota tells an account that QQ private chat is off, by the CLOUD_BINDING rule; a visitor is never told', async () => {
   const { store } = open();
   const token = 'w'.repeat(43);
-  store.db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(crypto.createHash('sha256').update(token).digest('hex'), 'user-1', T, '2026-12-15T00:00:00.000Z', T);
+  store.db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(crypto.createHash('sha256').update(token).digest('hex'), 'user-1', T, '2099-01-01T00:00:00.000Z', T);
   const read = async (over: Record<string, unknown>, cookie?: string) => {
     const res = await handleWebAgent(new Request(`https://${HOST}/api/agent/quota`, { headers: { 'x-real-ip': '198.51.100.30', ...(cookie ? { cookie } : {}) } }), agentEnv(store.db, over), { now: () => NOW });
     return (await res.json() as { qqPrivateOff?: boolean }).qqPrivateOff;
@@ -337,7 +337,7 @@ test('#901: quota tells an account that QQ private chat is off, by the CLOUD_BIN
 test('#1393: quota tells the panel the CopilotKit runtime is on, for an account and a visitor alike; off, nothing is added', async () => {
   const { store } = open();
   const token = 'c'.repeat(43);
-  store.db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(crypto.createHash('sha256').update(token).digest('hex'), 'user-1', T, '2026-12-15T00:00:00.000Z', T);
+  store.db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(crypto.createHash('sha256').update(token).digest('hex'), 'user-1', T, '2099-01-01T00:00:00.000Z', T);
   const read = async (over: Record<string, unknown>, cookie?: string) => {
     const res = await handleWebAgent(new Request(`https://${HOST}/api/agent/quota`, { headers: { 'x-real-ip': '198.51.100.31', ...(cookie ? { cookie } : {}) } }), agentEnv(store.db, over), { now: () => NOW });
     return await res.json() as { copilotkit?: boolean; remaining: number };
@@ -751,7 +751,7 @@ test('losing the lock at a heartbeat aborts the running turn and keeps the new h
 test('POST /api/agent/stop frees the lock, records the turn as aborted, and the next question goes through (#1331)', async () => {
   const { store } = open();
   const token = 'x'.repeat(43);
-  store.db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(crypto.createHash('sha256').update(token).digest('hex'), 'user-1', T, '2026-12-15T00:00:00.000Z', T);
+  store.db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(crypto.createHash('sha256').update(token).digest('hex'), 'user-1', T, '2099-01-01T00:00:00.000Z', T);
   const env = agentEnv(store.db, { WEB_AGENT_DAILY_LIMIT: '20' });
   const logs: { id: string; status: string; question: string }[] = [];
   const turnLog = async (log: { id: string; status: string; question: string }) => { logs.push(log); };
@@ -902,7 +902,7 @@ test('visitors behind one IP cannot stop each other: stop needs the id of that t
 test('an account may stop without a turn id (after a refresh); a visitor may not (#1331)', async () => {
   const { store } = open();
   const token = 'y'.repeat(43);
-  store.db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(crypto.createHash('sha256').update(token).digest('hex'), 'user-1', T, '2026-12-15T00:00:00.000Z', T);
+  store.db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(crypto.createHash('sha256').update(token).digest('hex'), 'user-1', T, '2099-01-01T00:00:00.000Z', T);
   const env = agentEnv(store.db, { WEB_AGENT_DAILY_LIMIT: '20' });
   const stop = (cookie?: string) => new Request(`https://${HOST}/api/agent/stop`, { method: 'POST', body: '{}', headers: { 'x-real-ip': '198.51.100.60', ...(cookie ? { cookie } : {}) } });
   const sql = d1Sql(fakeD1(store.db));
