@@ -52,13 +52,13 @@ export const FEEDBACK_TOASTER = 'agent-feedback'
 export const FEEDBACK_TOAST_WIDTH = 'min(356px, calc(100vw - 32px))'
 const COMPOSER_GAP = 'calc(var(--agent-composer-h, 9rem) + 0.5rem)'
 
-export type QuickStart = { label: string; note: string; prompt: string; icon: LucideIcon }
+export type QuickStart = { label: string; shortLabel: string; note: string; prompt: string; icon: LucideIcon }
 /** The four workflows the workspace is for. A card fills the box; the reader completes the details and sends. */
 export const QUICK_STARTS: readonly QuickStart[] = [
-  { label: '架构与选型避坑调研', note: '对照群里的踩坑原话，列出各方案的坑和边界', icon: Route, prompt: '我在做（场景），想在（方案 A）和（方案 B）之间选。帮我对照群里的踩坑记录，列出各自的坑、适用边界和结论出处：' },
-  { label: 'GitHub 项目源码体检', note: '看结构、找隐患，对照群里的同类踩坑', icon: FolderGit2, prompt: '帮我体检这个 GitHub 项目的架构和隐患，并对照群里讨论过的同类踩坑：https://github.com/' },
-  { label: '简历 / JD / 面试深度评估', note: '匹配度评估，再按真实面经模拟追问', icon: UserSearch, prompt: '帮我评估这份简历和目标岗位的匹配度，再按群里的面经模拟追问我。\n简历要点：\n岗位 JD：' },
-  { label: 'Agent 产品点子推演', note: '拆痛点、壁垒和 MVP，看群里有没有人踩过', icon: Lightbulb, prompt: '我有一个 Agent 产品点子，帮我拆痛点、壁垒和最小可行版本，再看看群里有没有人做过类似的：' },
+  { label: '架构与选型避坑调研', shortLabel: '架构选型避坑', note: '对照群里的踩坑原话，列出各方案的坑和边界', icon: Route, prompt: '我在做（场景），想在（方案 A）和（方案 B）之间选。帮我对照群里的踩坑记录，列出各自的坑、适用边界和结论出处：' },
+  { label: 'GitHub 项目源码体检', shortLabel: 'GitHub 源码体检', note: '看结构、找隐患，对照群里的同类踩坑', icon: FolderGit2, prompt: '帮我体检这个 GitHub 项目的架构和隐患，并对照群里讨论过的同类踩坑：https://github.com/' },
+  { label: '简历 / JD / 面试深度评估', shortLabel: '简历与面试评估', note: '匹配度评估，再按真实面经模拟追问', icon: UserSearch, prompt: '帮我评估这份简历和目标岗位的匹配度，再按群里的面经模拟追问我。\n简历要点：\n岗位 JD：' },
+  { label: 'Agent 产品点子推演', shortLabel: 'Agent 点子推演', note: '拆痛点、壁垒和 MVP，看群里有没有人踩过', icon: Lightbulb, prompt: '我有一个 Agent 产品点子，帮我拆痛点、壁垒和最小可行版本，再看看群里有没有人做过类似的：' },
 ]
 
 /** Enter sends; Shift+Enter is a new line; Enter that confirms a word in a Chinese input method never sends. */
@@ -117,32 +117,37 @@ export function AgentPanel({ agent, signedIn, loginHref }: { agent: AgentApi; si
           </div>
         )}
       </div>
-      {!empty && <div ref={composer} className="shrink-0 border-t bg-background px-4 pt-3 pb-4 sm:px-6"><div className="mx-auto w-full max-w-200">{input}</div></div>}
+      {!empty && <div ref={composer} className="shrink-0 border-t bg-background px-4 pt-3 pb-4 sm:px-6 max-sm:px-3 max-sm:pt-2.5 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))]"><div className="mx-auto w-full max-w-200">{input}</div></div>}
       <Toaster id={FEEDBACK_TOASTER} style={{ '--width': FEEDBACK_TOAST_WIDTH } as CSSProperties} richColors position="bottom-right" offset={{ bottom: COMPOSER_GAP, right: 16 }} mobileOffset={{ bottom: COMPOSER_GAP, left: 16, right: 16 }} />
     </section>
   )
 }
 
-/** The empty workspace. Visitors also get one quiet row of real answers from the group, as proof, and the way to the knowledge base. */
+/** The empty workspace. On phones the composer stays anchored at the bottom with compact quick starts above it;
+ * on wider screens the large composer sits centered above the four workflow cards. */
 function StartScreen({ agent, signedIn, children }: { agent: AgentApi; signedIn: boolean; children: ReactNode }) {
   return (
-    <div className="mx-auto flex min-h-full w-full max-w-200 flex-col justify-center gap-8 px-4 py-10 sm:px-6 max-sm:justify-start max-sm:gap-6 max-sm:py-6">
-      <div className="flex flex-col items-center gap-3 text-center">
-        <Mascot mood="happy" size={72} className="max-sm:size-14" />
-        <h1 className="max-w-[15em] font-heading text-[40px] leading-[1.15] text-balance break-keep max-sm:text-[26px]">做 agent 卡住了？先问问我。</h1>
-        <p className="max-w-[34em] text-base leading-relaxed text-pretty text-muted-foreground max-sm:text-[15px]">一线 Agent 工程群的实战外脑：先翻群里真实的踩坑、纠偏和面经，再带着出处回答你。</p>
+    <div className="mx-auto flex min-h-full w-full max-w-200 flex-col sm:justify-center sm:gap-7 sm:px-6 sm:py-10 max-sm:px-4 max-sm:pt-5">
+      <div className="max-sm:flex max-sm:flex-1 max-sm:flex-col max-sm:justify-center max-sm:gap-5 max-sm:pb-5 sm:contents">
+        <div className="flex flex-col items-center gap-2.5 text-center sm:order-1 sm:gap-3">
+          <Mascot mood="happy" size={72} className="max-sm:size-12" />
+          <h1 className="max-w-[15em] font-heading text-[40px] leading-[1.15] text-balance break-keep max-sm:text-[22px]">做 agent 卡住了？先问问我。</h1>
+          <p className="max-w-[34em] text-base leading-relaxed text-pretty text-muted-foreground max-sm:max-w-[24em] max-sm:text-[13px]">一线 Agent 工程群的实战外脑：先翻群里真实的踩坑、纠偏和面经，再带着出处回答你。</p>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:order-3 sm:gap-2.5" role="list" aria-label="快速开始">
+          {QUICK_STARTS.map(q => (
+            <button key={q.label} type="button" role="listitem" onClick={() => { trackEntry(agent, '快捷启动', q.label); agent.ask(q.prompt) }}
+              className="group flex items-start gap-2.5 rounded-xl border bg-card px-3.5 py-2.5 text-left transition-[border-color,translate] duration-150 ease-out hover:-translate-y-0.5 hover:border-filo-sky max-sm:min-h-11 max-sm:items-center max-sm:gap-2 max-sm:px-2.5 max-sm:py-2">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground max-sm:size-6"><q.icon className="size-4 max-sm:size-3.5" /></span>
+              <span className="flex min-w-0 flex-col gap-0.5"><span className="text-sm font-bold leading-snug max-sm:hidden">{q.label}</span><span className="hidden truncate text-[12.5px] font-semibold leading-tight max-sm:inline">{q.shortLabel}</span><span className="text-xs leading-snug text-muted-foreground max-sm:hidden">{q.note}</span></span>
+            </button>
+          ))}
+        </div>
+        {!signedIn && <div className="sm:order-4"><RecentPicks /></div>}
       </div>
-      {children}
-      <div className="grid gap-2.5 sm:grid-cols-2" role="list" aria-label="快速开始">
-        {QUICK_STARTS.map(q => (
-          <button key={q.label} type="button" role="listitem" onClick={() => { trackEntry(agent, '快捷启动', q.label); agent.ask(q.prompt) }}
-            className="group flex items-start gap-3 rounded-2xl border bg-card px-4 py-3.5 text-left transition-[border-color,translate] duration-150 ease-out hover:-translate-y-0.5 hover:border-filo-sky">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-secondary text-foreground"><q.icon className="size-4.5" /></span>
-            <span className="flex min-w-0 flex-col gap-0.5"><span className="text-[15px] font-bold">{q.label}</span><span className="text-[13px] leading-snug text-muted-foreground">{q.note}</span></span>
-          </button>
-        ))}
+      <div className="sm:order-2 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-4 max-sm:mt-auto max-sm:border-t max-sm:bg-background/95 max-sm:px-3 max-sm:pt-2.5 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:backdrop-blur">
+        {children}
       </div>
-      {!signedIn && <RecentPicks />}
     </div>
   )
 }
@@ -207,7 +212,7 @@ function Composer({ agent, signedIn, loginHref, login, box, large }: { agent: Ag
           <button type="button" aria-label="取消排队" title="取消排队" onClick={agent.cancelQueued} className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-muted"><X className="size-3.5" /></button>
         </div>
       )}
-      <form onSubmit={submit} className={`flex flex-col border bg-card focus-within:ring-4 focus-within:ring-ring/30 ${large ? 'rounded-[26px] border-[1.5px] border-filo-ink shadow-[0_24px_48px_-32px_rgba(37,45,110,0.65)] dark:border-primary/70' : 'rounded-2xl focus-within:border-foreground/40'}`}>
+      <form onSubmit={submit} className={`flex flex-col border bg-card focus-within:ring-4 focus-within:ring-ring/30 ${large ? 'rounded-[26px] border-[1.5px] border-filo-ink shadow-[0_24px_48px_-32px_rgba(37,45,110,0.65)] dark:border-primary/70 max-sm:rounded-2xl max-sm:border max-sm:border-border max-sm:shadow-sm' : 'rounded-2xl focus-within:border-foreground/40'}`}>
         {agent.attached && (
           <div className="flex px-3 pt-3">
             <span className="flex max-w-full items-center gap-1.5 rounded-full bg-secondary py-1 pr-1 pl-2.5 text-xs">
@@ -221,14 +226,14 @@ function Composer({ agent, signedIn, loginHref, login, box, large }: { agent: Ag
           onChange={e => agent.setDraft(e.target.value)}
           onKeyDown={e => { if (sendsOnEnter(e)) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }}
           enterKeyHint="send"
-          placeholder={signedIn ? '描述你卡住的地方，Enter 发送，Shift+Enter 换行' : '问夹夹，访客可以先免费问一次'}
-          className={`w-full resize-none bg-transparent px-4 pt-3 leading-relaxed outline-none [field-sizing:content] placeholder:text-muted-foreground/70 disabled:opacity-50 ${large ? 'max-h-60 min-h-24 text-lg max-sm:min-h-16 max-sm:text-base' : 'max-h-48 min-h-11 text-[15px]'}`} />
-        <div className="flex items-center gap-2 px-2.5 pt-1 pb-2.5">
-          <button type="button" disabled aria-label="附件和链接（即将开放）" title="附件和链接（即将开放）" className="flex size-9 items-center justify-center rounded-xl text-muted-foreground disabled:opacity-40"><Paperclip className="size-4" /></button>
+          placeholder={signedIn ? '描述你卡住的地方，直接问夹夹…' : '问夹夹，访客可以先免费问一次'}
+          className={`w-full resize-none bg-transparent px-4 pt-3 leading-relaxed outline-none [field-sizing:content] placeholder:text-muted-foreground/70 disabled:opacity-50 ${large ? 'max-h-60 min-h-24 text-lg max-sm:max-h-36 max-sm:min-h-10 max-sm:px-3.5 max-sm:pt-2.5 max-sm:text-[15px]' : 'max-h-48 min-h-11 text-[15px]'}`} />
+        <div className="flex items-center gap-2 px-2.5 pt-1 pb-2.5 max-sm:pt-0.5 max-sm:pb-2">
+          <button type="button" disabled aria-label="附件和链接（即将开放）" title="附件和链接（即将开放）" className="flex size-9 items-center justify-center rounded-xl text-muted-foreground disabled:opacity-40 max-sm:size-8"><Paperclip className="size-4" /></button>
           <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{quotaNote(agent.quota)}</span>
           {agent.busy && <button type="button" onClick={agent.stop} aria-label="停止回答" title="停止回答" className="flex size-10 shrink-0 items-center justify-center rounded-xl border hover:bg-muted"><Square className="size-3.5 fill-current" /></button>}
           {agent.busy && agent.draft.trim() && !agent.queued && <button type="button" onClick={() => void agent.sendQueued()} aria-label="等这句答完再问" title="等这句答完再问" className="flex h-10 shrink-0 items-center justify-center rounded-xl border px-3 text-xs font-bold hover:bg-muted">答完再问</button>}
-          {(!agent.busy || agent.draft.trim()) && <button type="submit" aria-label={agent.busy ? '停掉当前，回答这句' : '发送'} title={sendBlocked(agent.notice) ? '今天的次数用完了' : agent.busy ? '停掉当前，回答这句' : '发送'} disabled={locked || !agent.draft.trim()} className={`flex shrink-0 items-center justify-center bg-primary text-primary-foreground disabled:opacity-35 ${large ? 'size-11 rounded-full' : 'size-10 rounded-xl'}`}><ArrowUp className="size-[18px]" /></button>}
+          {(!agent.busy || agent.draft.trim()) && <button type="submit" aria-label={agent.busy ? '停掉当前，回答这句' : '发送'} title={sendBlocked(agent.notice) ? '今天的次数用完了' : agent.busy ? '停掉当前，回答这句' : '发送'} disabled={locked || !agent.draft.trim()} className={`flex shrink-0 items-center justify-center bg-primary text-primary-foreground disabled:opacity-35 ${large ? 'size-11 rounded-full max-sm:size-9' : 'size-10 rounded-xl'}`}><ArrowUp className="size-[18px]" /></button>}
         </div>
       </form>
     </div>

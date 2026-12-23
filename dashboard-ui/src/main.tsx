@@ -18,3 +18,8 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 )
+
+requestAnimationFrame(() => {
+  document.getElementById('app-boot')?.remove()
+  document.getElementById('boot-style')?.remove()
+})

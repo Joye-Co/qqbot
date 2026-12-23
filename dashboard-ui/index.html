@@ -22,9 +22,56 @@
     <meta property="og:locale" content="zh_CN" />
     <meta name="twitter:card" content="summary_large_image" />
     <title>夹夹 · Agent 工程踩坑问答</title>
+    <style id="boot-style">
+      :root{--boot-bg:#fbf7ef;--boot-side:#f6efe2;--boot-card:#fff;--boot-line:#e6decf;--boot-sk:#ece4d6}
+      @media(prefers-color-scheme:dark){:root{--boot-bg:#15161c;--boot-side:#1c1e26;--boot-card:#1f212b;--boot-line:#2e3240;--boot-sk:#292c38}}
+      html,body{margin:0;background:var(--boot-bg)}
+      #app-boot{position:fixed;inset:0;z-index:9999;display:flex;background:var(--boot-bg);animation:boot-fallback .25s ease 8s forwards}
+      #app-boot *{box-sizing:border-box}
+      .boot-sk{background:var(--boot-sk);border-radius:10px;animation:boot-pulse 1.4s ease-in-out infinite}
+      .boot-side{display:none;width:272px;flex-shrink:0;border-right:1px solid var(--boot-line);background:var(--boot-side);padding:16px 12px;flex-direction:column;gap:14px}
+      .boot-col{display:flex;flex:1;min-width:0;flex-direction:column;height:100svh}
+      .boot-bar{display:flex;height:56px;flex-shrink:0;align-items:center;justify-content:space-between;border-bottom:1px solid var(--boot-line);padding:0 12px}
+      .boot-main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px 16px;max-width:800px;width:100%;margin:0 auto}
+      .boot-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%;max-width:680px;margin-top:8px}
+      .boot-dock{flex-shrink:0;border-top:1px solid var(--boot-line);background:var(--boot-bg);padding:10px 12px max(12px,env(safe-area-inset-bottom))}
+      .boot-input{height:76px;border-radius:16px;border:1px solid var(--boot-line);background:var(--boot-card);padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;max-width:800px;margin:0 auto}
+      @media(min-width:1024px){
+        .boot-side{display:flex}
+        .boot-bar,.boot-dock{display:none}
+        .boot-main{gap:20px}
+        .boot-desk-input{display:flex!important;width:100%;max-width:680px;height:124px;border-radius:26px;border:1.5px solid var(--boot-line);background:var(--boot-card);padding:16px}
+      }
+      @keyframes boot-pulse{0%,100%{opacity:1}50%{opacity:.48}}
+      @keyframes boot-fallback{to{opacity:0;visibility:hidden;pointer-events:none}}
+      @media(prefers-reduced-motion:reduce){.boot-sk{animation:none}}
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <div id="app-boot" aria-hidden="true">
+      <div class="boot-side">
+        <div style="display:flex;align-items:center;gap:10px"><div class="boot-sk" style="width:36px;height:36px;border-radius:12px"></div><div class="boot-sk" style="width:96px;height:18px"></div></div>
+        <div class="boot-sk" style="height:44px;border-radius:12px"></div>
+        <div class="boot-sk" style="height:40px;border-radius:12px"></div>
+        <div style="display:flex;flex-direction:column;gap:10px;margin-top:6px"><div class="boot-sk" style="height:32px"></div><div class="boot-sk" style="height:32px;width:82%"></div><div class="boot-sk" style="height:32px;width:68%"></div></div>
+      </div>
+      <div class="boot-col">
+        <div class="boot-bar">
+          <div style="display:flex;align-items:center;gap:10px"><div class="boot-sk" style="width:36px;height:36px;border-radius:12px"></div><div class="boot-sk" style="width:52px;height:18px"></div></div>
+          <div style="display:flex;gap:8px"><div class="boot-sk" style="width:36px;height:36px;border-radius:12px"></div><div class="boot-sk" style="width:36px;height:36px;border-radius:12px"></div></div>
+        </div>
+        <div class="boot-main">
+          <div class="boot-sk" style="width:52px;height:52px;border-radius:16px"></div>
+          <div class="boot-sk" style="width:min(260px,72%);height:28px"></div>
+          <div class="boot-sk" style="width:min(340px,86%);height:14px"></div>
+          <div class="boot-desk-input" style="display:none"><div class="boot-sk" style="width:55%;height:18px"></div></div>
+          <div class="boot-grid"><div class="boot-sk" style="height:48px;border-radius:12px"></div><div class="boot-sk" style="height:48px;border-radius:12px"></div><div class="boot-sk" style="height:48px;border-radius:12px"></div><div class="boot-sk" style="height:48px;border-radius:12px"></div></div>
+        </div>
+        <div class="boot-dock"><div class="boot-input"><div class="boot-sk" style="width:62%;height:14px"></div><div style="display:flex;justify-content:space-between;align-items:center"><div class="boot-sk" style="width:120px;height:12px"></div><div class="boot-sk" style="width:34px;height:34px;border-radius:999px"></div></div></div></div>
+      </div>
+    </div>
+    <noscript><style>#app-boot{display:none!important}</style></noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
