@@ -265,9 +265,12 @@ function siteOrigin(request, env) {
   return url.protocol === "https:" ? url.origin : "";
 }
 
+const PUBLIC_CREDENTIALS_MARK = '<meta name="qqbot-public-credentials" content="same-origin">';
+
 async function decorateShell(res, env, canonical) {
   const bits = [];
   if (typeof canonical === "string" && SAFE_QA_LOCATION.test(canonical)) bits.push(`<link rel="canonical" href="${canonical}" />`);
+  if (env.ENVIRONMENT === "staging") bits.push(PUBLIC_CREDENTIALS_MARK);
   const mark = umamiMark(env);
   if (mark) bits.push(mark);
   if (!bits.length) return res;

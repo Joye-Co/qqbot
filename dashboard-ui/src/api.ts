@@ -90,8 +90,8 @@ export function toApiError(error: unknown): ApiError {
  * Explicit auth, permission, not-found or bad-request answers must hide it. */
 export const isTransient = (error: ApiError) => error.kind !== 'http' || error.status >= 500 || error.status === 408 || error.status === 429
 
-/** Public requests carry no cookies, except behind Cloudflare Access (staging, #360): Access redirects
- * any request without its cookie to a cross-origin login page, so the staging Worker marks the shell. */
+/** Public requests carry no cookies, except on staging behind gateway basic auth where `credentials: 'omit'`
+ * would strip the Authorization header and trigger 401; the staging shell injects this meta marker. */
 const publicCredentials = (): RequestCredentials =>
   typeof document !== 'undefined' && document.querySelector<HTMLMetaElement>('meta[name="qqbot-public-credentials"]')?.content === 'same-origin' ? 'same-origin' : 'omit'
 

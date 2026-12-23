@@ -207,6 +207,19 @@ test("staging noindex: every response is marked and robots.txt blocks everything
   for (const value of ["0", "true", ""]) assert.equal((await worker.fetch(req("/"), env({ ROBOTS_NOINDEX: value }))).headers.get("x-robots-tag"), null, value);
 });
 
+test("staging shell marks public credentials as same-origin for basic-auth gateways; production omits it", async () => {
+  const shellAssets = { fetch: async () => new Response("<!doctype html><html><head></head><body></body></html>", { status: 200, headers: { "content-type": "text/html; charset=utf-8" } }) };
+  const dispatch = capture(200, { "content-type": "application/json" }, "{}").fetch;
+  for (const path of ["/", "/entries", "/explore"]) {
+    const stagingHtml = await (await worker.fetch(req(path), env({ ENVIRONMENT: "staging", ASSETS: shellAssets }), undefined, { dispatch })).text();
+    assert.match(stagingHtml, /<meta name="qqbot-public-credentials" content="same-origin">/, path);
+    for (const extra of [{}, { ENVIRONMENT: "production" }]) {
+      const prodHtml = await (await worker.fetch(req(path), env({ ...extra, ASSETS: shellAssets }), undefined, { dispatch })).text();
+      assert.doesNotMatch(prodHtml, /qqbot-public-credentials/, `${path} ${JSON.stringify(extra)}`);
+    }
+  }
+});
+
 const pngBytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 test("support attachment type comes from the bytes (#537)", () => {
