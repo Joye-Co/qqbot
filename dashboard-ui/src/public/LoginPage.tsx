@@ -7,12 +7,11 @@ import { clearAddressToken, emailCheckAfterBlur, isServerPath, shownEmailError, 
 import { accountChanged, authPost, useAccount } from './use-account'
 import { loginFailEvent, loginSuccessEvent, registerEvent, report } from './analytics'
 import { usageAdmin } from './is-admin.ts'
-import { noteNewAccount } from './onboarding'
 import { BIND_PERKS } from './bind-perks'
 
 const PERKS = [
   ['在网页上问夹夹', '登录就能用：每天都能问，可以接着同一个问题追问。'],
-  ['上次来之后的更新', '工作台会列出你上次来之后新增和更新的答案。'],
+  ['跨端对话记录', '网页多轮对话和群内 @夹夹 的历史提问都在侧边栏，随时回来接着问。'],
   ['绑定 QQ（可选）', `${BIND_PERKS[0][0]}，${BIND_PERKS[0][1]}。`],
 ] as const
 const RESEND_AFTER = 60
@@ -96,7 +95,6 @@ export function LoginPage() {
       if (r.status === 200) {
         done = true
         succeed('code', r.created, r.isAdmin)
-        noteNewAccount(r.created)
         accountChanged()
         setPending(null)
         goNext(next)
@@ -117,7 +115,6 @@ export function LoginPage() {
         done = true
         pendingToken = ''
         succeed('link', r.created, r.isAdmin)
-        noteNewAccount(r.created)
         accountChanged()
         setPending(null)
         goNext(next)

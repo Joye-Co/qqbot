@@ -18,6 +18,8 @@ import { MailSettingsCard } from './MailSettings'
 import { McpClientsCard } from './McpClientsCard'
 import { McpKeysCard } from './McpKeys'
 import { McpPrivacyNote } from './McpPrivacyNote'
+import { MyQuestionsCard } from './MyQuestionsCard'
+import { ProfileSummary } from './ProfileSummary'
 
 /** Account settings (#225): login email, QQ binding and its records, attribution and level (#823), appearance, web conversations and sign-out. */
 export function AccountPage() {
@@ -48,6 +50,10 @@ export function AccountPage() {
       </section>
 
       <QqSection className={card} />
+
+      <ProfileSummary />
+
+      <MyQuestionsCard member={me.tier === 'member'} className={card} />
 
       <MailSettingsCard />
 

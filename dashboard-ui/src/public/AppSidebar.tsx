@@ -1,18 +1,16 @@
-import { useState, type ReactNode } from 'react'
-import { Bot, Compass, Info, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, Plug, Search, SquarePen, X, type LucideIcon } from 'lucide-react'
+import { lazy, Suspense, useState, type ReactNode } from 'react'
+import { Bot, Compass, Info, Menu, PanelLeftClose, PanelLeftOpen, Plug, Search, SquarePen, X, type LucideIcon } from 'lucide-react'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { Mascot } from '@/components/site/Mascot'
-import { hasItems } from '@/api'
-import { useResource } from '@/use-resource'
 import { footerLinks, type NavLink } from '@/site-nav'
 import { agentEntryEvent, navClickEvent, report } from './analytics'
 import { usageAdmin } from './is-admin.ts'
 import { LoginCtaLink } from './LoginCtaLink'
 import { DisplayMenu } from './ui'
 import { navigate } from './router'
-import { threadHref } from './route'
-import { QQ_THREAD, type ThreadList } from './agent'
 import type { AgentApi } from './use-agent'
+
+const SidebarThreads = lazy(() => import('./SidebarThreads'))
 
 const ICONS: Record<string, LucideIcon> = { '/': Bot, '/entries': Compass, '/mcp': Plug, '/about': Info }
 const COLLAPSED = 'qqbot.sidebarCollapsed'
@@ -20,7 +18,7 @@ const readCollapsed = () => { try { return localStorage.getItem(COLLAPSED) === '
 
 export type SidebarUser = { name: string; initial: string; note: string }
 type Props = {
-  links: NavLink[]; active?: string; agent: AgentApi; signedIn: boolean; user?: SidebarUser; loginHref: string; showLogin: boolean
+  links: NavLink[]; active?: string; agent: AgentApi; signedIn: boolean; isMember: boolean; user?: SidebarUser; loginHref: string; showLogin: boolean
   isAdmin: boolean; mcp: boolean; onSearch: () => void; updates?: ReactNode
 }
 
@@ -31,35 +29,8 @@ function newConversation(agent: AgentApi) {
   navigate('/')
 }
 
-/** The reader's conversations, newest first. Signed-out readers have none to list. */
-function Threads({ agent, compact, onPick }: { agent: AgentApi; compact: boolean; onPick?: () => void }) {
-  const res = useResource<ThreadList>('/api/agent/threads?page=1', { validate: hasItems, revision: agent.activity })
-  const items = res.data?.items ?? []
-  if (compact) return null
-  return (
-    <section aria-label="对话" className="flex min-h-0 flex-1 flex-col gap-1">
-      <h2 className="px-3 pt-2 pb-1 text-xs font-bold text-muted-foreground">对话</h2>
-      <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
-        {!items.length && <p className="px-3 py-2 text-[13px] leading-relaxed text-muted-foreground">{res.loading ? '正在读取…' : '还没有对话。问一个问题就会出现在这里。'}</p>}
-        {items.map(t => {
-          const on = agent.threadId === t.id
-          return (
-            <a key={t.id} href={threadHref(t.id)} aria-current={on ? 'page' : undefined} onClick={() => onPick?.()}
-              className={`group flex min-h-9 items-center gap-2 rounded-xl px-3 py-1.5 text-sm no-underline ${on ? 'bg-sidebar-accent font-bold text-foreground' : 'text-foreground/85 hover:bg-sidebar-accent/60'}`}>
-              <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate">{t.id === QQ_THREAD ? 'QQ 私聊' : t.title || '未命名对话'}</span>
-              {t.unread && <span aria-label="有新回复" className="size-2 shrink-0 rounded-full bg-filo-dot" />}
-            </a>
-          )
-        })}
-      </div>
-      <a href="/home" className="px-3 py-1.5 text-xs text-muted-foreground no-underline hover:text-foreground" onClick={() => onPick?.()}>我的问答与全部对话 →</a>
-    </section>
-  )
-}
-
 /** One column of the shell: new conversation, the three destinations, the conversations and the account. */
-function SidebarBody({ links, active, agent, signedIn, user, loginHref, showLogin, isAdmin, mcp, onSearch, updates, compact = false, onNavigate, onCollapse }: Props & { compact?: boolean; onNavigate?: () => void; onCollapse?: () => void }) {
+function SidebarBody({ links, active, agent, signedIn, isMember, user, loginHref, showLogin, isAdmin, mcp, onSearch, updates, compact = false, onNavigate, onCollapse }: Props & { compact?: boolean; onNavigate?: () => void; onCollapse?: () => void }) {
   const go = (label: string) => { report(navClickEvent(label, onCollapse ? 'sidebar' : 'drawer', usageAdmin())); onNavigate?.() }
   const item = (on: boolean) => `flex min-h-10 items-center gap-3 rounded-xl text-[15px] no-underline ${compact ? 'justify-center' : 'px-3'} ${on ? 'bg-sidebar-accent font-bold text-foreground' : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground'}`
   return (
@@ -83,7 +54,9 @@ function SidebarBody({ links, active, agent, signedIn, user, loginHref, showLogi
           return <a key={link.href} href={link.href} aria-current={on ? 'page' : undefined} title={compact ? link.label : undefined} onClick={() => go(link.label)} className={item(on)}><Icon className="size-[18px] shrink-0" />{compact ? <span className="sr-only">{link.label}</span> : link.label}</a>
         })}
       </nav>
-      {signedIn ? <Threads agent={agent} compact={compact} onPick={onNavigate} /> : !compact && <p className="flex-1 px-3 text-[13px] leading-relaxed text-muted-foreground">登录后，你的对话会保存在这里，换设备也能接着问。</p>}
+      {signedIn && !compact
+        ? <Suspense fallback={<div className="min-h-0 flex-1 px-3 pt-2 text-[13px] text-muted-foreground">正在读取…</div>}><SidebarThreads agent={agent} isMember={isMember} onPick={onNavigate} /></Suspense>
+        : !compact && <p className="flex-1 px-3 text-[13px] leading-relaxed text-muted-foreground">登录后，你的对话会保存在这里，换设备也能接着问。</p>}
       {compact && <div className="flex-1" />}
       <div className="flex flex-col gap-3 border-t pt-3">
         {updates}

@@ -23,6 +23,7 @@ export interface SiteEntry {
 /** Pages that are not features to explain (redirect targets, technical or admin pages). A path listed here needs a reason. */
 export const NOT_DOCUMENTED: Readonly<Record<string, string>> = {
   '/index.html': '首页别名',
+  '/home': '旧工作台地址，已自动重定向至首页 /',
   '/ideas/': '/ideas 的结尾斜杠写法，同一页',
   '/unsubscribe': '邮件退订落地页，邮件订阅上线后再写',
 };
@@ -41,7 +42,7 @@ export const SITE_ENTRIES: readonly SiteEntry[] = [
   {
     id: 'login', title: '登录', paths: ['/login'],
     asks: ['怎么登录', '登录不了', '要不要注册'],
-    body: '在 /login 输入邮箱，点邮件里的链接，或输入邮件里的 6 位验证码（10 分钟内有效，没收到看垃圾邮件）。登录后回到首页的问夹夹工作台，有每日提问次数，对话会保存在左侧边栏；「我的问答」在 /home，账号设置在 /account。游客不登录也能浏览内容，并有少量免费的问夹夹次数。',
+    body: '在 /login 输入邮箱，点邮件里的链接，或输入邮件里的 6 位验证码（10 分钟内有效，没收到看垃圾邮件）。登录后回到首页的问夹夹工作台，有每日提问次数，网页对话、QQ 私聊与群内 @夹夹 历史记录会保存在左侧边栏；个人画像、提问撤回与账号设置在 /account。游客不登录也能浏览内容，并有少量免费的问夹夹次数。',
   },
   {
     id: 'daily-quota', title: '每日提问次数', paths: [],
@@ -69,9 +70,9 @@ export const SITE_ENTRIES: readonly SiteEntry[] = [
     body: '/updates 是更新公告页，邮件订阅还在做，不要承诺具体上线时间；现在群里每次发版会发一条更新提醒。',
   },
   {
-    id: 'my-pages', title: '工作台、个人资料与账号设置', paths: ['/home', '/home/profile', '/account', '/u'],
+    id: 'my-pages', title: '工作台、个人资料与账号设置', paths: ['/home/profile', '/account', '/u'],
     asks: ['我的问答在哪', '怎么改昵称', '个人页在哪', '账号设置在哪'],
-    body: '/home 是「我的问答与全部对话」，/home/profile 是个人资料，/account 是账号设置（含绑定状态）。给 Cursor、Claude Code 这类 agent 工具用的 MCP key 也在这里生成，同一页写明 MCP 每天和每分钟的次数上限、今天已用多少；问夹夹(ask)还会占网页每天的提问次数。/u/<名字> 是贡献者公开页。',
+    body: '首页 / 是问夹夹工作台，左侧边栏收纳了网页对话、QQ 私聊与已绑定群友的「群内 @夹夹」历史记录；/home/profile 是我的画像，/account 是账号设置（含 QQ 绑定状态、我的画像入口、我的群内提问与撤回申请、署名与等级、MCP key）。给 Cursor、Claude Code 这类 agent 工具用的 MCP key 在 /account 生成，同一页写明 MCP 每天和每分钟的次数上限、今天已用多少；问夹夹(ask)还会占网页每天的提问次数。/u/<名字> 是贡献者公开页。',
   },
   {
     id: 'mcp', title: '夹夹 MCP（在 agent 工具里用夹夹）', paths: ['/mcp'],

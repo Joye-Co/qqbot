@@ -1,7 +1,5 @@
-/** #823: the workspace leads with 上次来之后 and 我的问答. Attribution and level settings live on
- * /account; the workspace keeps one summary line linking there, and an email account without a
- * level sees no level card anywhere. #899: the identity or bind banner comes after the personal
- * content, and the page has no site-wide Q&A or bottom 问夹夹 card. */
+/** Account settings layout: /account holds attribution, level breakdown, profile summary and my-questions
+ * for bound members, and hides the empty level card for email-only accounts. */
 import { after, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -9,7 +7,7 @@ import { Window } from 'happy-dom'
 import type { ViteDevServer } from 'vite'
 import { createTestServer } from './vite-test-server.ts'
 
-const win = new Window({ url: 'https://site.example/home' })
+const win = new Window({ url: 'https://site.example/account' })
 const g = globalThis as typeof globalThis & Record<string, unknown>
 const install = (key: string, value: unknown) => {
   Object.defineProperty(globalThis, key, { value, configurable: true, writable: true })
@@ -41,14 +39,13 @@ let tier: 'member' | 'email' = 'member'
 g.fetch = (async (url: string, init?: RequestInit) => {
   const target = String(url)
   if (init?.method === 'POST') return Response.json({ ok: true })
-  if (target.includes('/api/auth/me')) return Response.json({ loggedIn: true, tier, email: 'a@example.org', id: '11111111-2222-4333-8444-555555555555', isAdmin: false })
+  if (target.includes('/api/auth/me')) return Response.json({ loggedIn: true, tier, email: 'a@example.org', id: '11111111-2222-4333-8444-555555555555', isAdmin: false, features: { profile: true } })
   if (target.includes('/api/auth/qq/history')) return Response.json({ items: [] })
   if (target.includes('/api/auth/qq')) return Response.json(tier === 'member' ? { bound: true, inGroup: true, boundAt: '2026-09-01T00:00:00.000Z' } : { bound: false })
-  if (target.includes('/api/workspace/updates')) return Response.json({ since: '2026-10-01T00:00:00.000Z', newEntries: [], updatedEntries: [], latestWeekly: null })
+  if (target.includes('/api/workspace/profile')) return Response.json({ scopes: [{ key: 'web', kind: 'web', paused: false, facts: [{ id: 'f1', category: 'learning', label: '学习', text: '在做 Agent 评测', observedAt: '2026-10-01T00:00:00.000Z', eventAt: null, origin: 'model', updatedAt: '2026-10-01T00:00:00.000Z', expired: false, basis: [] }] }] })
   if (target.includes('/api/workspace/questions')) return Response.json({ items: [], total: 0, page: 1, pageSize: 20, member: tier === 'member' })
   if (target.includes('/api/workspace/attribution')) return Response.json({ canEnable: tier === 'member', attribution: null })
   if (target.includes('/api/workspace/level')) return Response.json({ hidden: false, level: tier === 'member' ? LEVEL : null, levelUp: null })
-  if (target.includes('/api/public/conversations')) return Response.json({ items: [], total: 0, page: 1, pageSize: 6 })
   return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } })
 }) as typeof fetch
 
@@ -61,7 +58,6 @@ const vite: ViteDevServer = await createTestServer({
 })
 const { act, createElement } = await import('react')
 const { createRoot } = await import('react-dom/client')
-const { WorkspaceProbe } = await vite.ssrLoadModule('/test/onboarding-harness.tsx') as { WorkspaceProbe: (props: { onAsk: (prompt: string) => void }) => unknown }
 const { AccountPage } = await vite.ssrLoadModule('/src/public/AccountPage.tsx') as { AccountPage: () => unknown }
 const { accountChanged } = await vite.ssrLoadModule('/src/public/use-account.ts') as { accountChanged: () => void }
 
@@ -81,8 +77,6 @@ async function mount(node: unknown) {
   mounted.push(unmount)
   return { host, unmount }
 }
-const headingWith = (host: HTMLElement, text: string) => [...host.querySelectorAll('h1, h2, h3, span, a')].find(el => el.textContent?.trim() === text)
-const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
 
 after(async () => {
   for (const unmount of mounted) await unmount()
@@ -90,48 +84,24 @@ after(async () => {
   await win.happyDOM.abort()
 })
 
-describe('workspace order (#823)', { concurrency: 1 }, () => {
-  test('a member: 上次来之后 and 我的问答 come first, then one summary line that links to /account', async () => {
-    tier = 'member'
+describe('account page consolidation', { concurrency: 1 }, () => {
+  test('an email account without a level sees no level card and still has the questions card', async () => {
+    tier = 'email'
     localStorage.clear()
-    const { host, unmount } = await mount(createElement(WorkspaceProbe, { onAsk() {} }))
-    const since = headingWith(host, '上次来之后'), mine = headingWith(host, '我的问答'), identity = headingWith(host, '你是群友身份')
-    const summary = host.querySelector('[aria-label="署名和等级"]')
-    assert.ok(since && mine, 'both sections render')
-    assert.ok(identity, 'a member sees the identity banner')
-    assert.ok(summary, 'the summary line renders')
-    assert.ok(before(since, mine) && before(mine, identity) && before(identity, summary), 'the order is 上次来之后, 我的问答, identity, summary')
-    assert.equal(host.textContent?.includes('最新原始讨论'), false, 'no site-wide Q&A on the workspace')
-    assert.equal(host.textContent?.includes('有问题就问夹夹'), false, 'no bottom 问夹夹 card')
-    assert.match(summary.textContent ?? '', /署名：未开启/)
-    assert.match(summary.textContent ?? '', /第 3 级「填坑人」/)
-    assert.equal(summary.querySelector('a')?.getAttribute('href'), '/account#contributor')
-    assert.equal(host.querySelector('input[placeholder^="2–20 个字"]'), null, 'no attribution form on the workspace')
-    assert.equal(host.textContent?.includes('回答被整理进答案'), false, 'no level breakdown on the workspace')
+    const { host, unmount } = await mount(createElement(AccountPage))
+    assert.equal(host.textContent?.includes('等级只升不降'), false, '/account has no empty level card')
+    assert.equal(host.querySelector('input[placeholder^="2–20 个字"]'), null)
+    assert.ok(host.querySelector('#my-questions'), '/account holds my-questions card')
     await unmount()
   })
 
-  test('an email account without a level: no summary line and no level card', async () => {
-    tier = 'email'
-    localStorage.clear()
-    const home = await mount(createElement(WorkspaceProbe, { onAsk() {} }))
-    assert.equal(home.host.querySelector('[aria-label="署名和等级"]'), null)
-    const mine = headingWith(home.host, '我的问答'), bind = headingWith(home.host, '绑定 QQ，多三件事')
-    assert.ok(mine && bind, 'an older email account sees 我的问答 and then the bind banner')
-    assert.ok(before(mine, bind), 'the bind banner comes after 我的问答')
-    assert.match(home.host.querySelector('h1 + p')?.textContent ?? '', /邮箱账号$/)
-    // The bind perks name 贡献者等级 (#897); the card itself is told apart by its rule line.
-    assert.equal(home.host.textContent?.includes('等级只升不降'), false, 'no level card on the workspace')
-    await home.unmount()
-    const account = await mount(createElement(AccountPage))
-    assert.equal(account.host.textContent?.includes('等级只升不降'), false, '/account has no empty level card')
-    assert.equal(account.host.querySelector('input[placeholder^="2–20 个字"]'), null)
-    await account.unmount()
-  })
-
-  test('/account holds the attribution form and the level breakdown for a member', async () => {
+  test('/account holds profile summary, my-questions, attribution form and level breakdown for a member', async () => {
     tier = 'member'
     const { host, unmount } = await mount(createElement(AccountPage))
+    const profile = host.querySelector('[aria-label="我的画像"]')
+    assert.ok(profile, 'profile summary link lives on /account')
+    assert.equal(profile.querySelector('a')?.getAttribute('href'), '/home/profile')
+    assert.ok(host.querySelector('#my-questions'), 'my-questions card lives on /account')
     const section = host.querySelector('#contributor')
     assert.ok(section, '/account#contributor exists')
     assert.ok(section.querySelector('input[placeholder^="2–20 个字"]'), 'attribution form')

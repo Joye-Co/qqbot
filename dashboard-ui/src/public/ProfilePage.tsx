@@ -12,7 +12,7 @@ import { BINDING_OPEN, useAccount, useQqBinding } from './use-account'
 import { featureOn } from './account'
 import {
   PROFILE_PAGE, PROFILE_PATH, PROFILE_TEXT_MAX, basisDay, categoryTone, cleanDraft, draftProblem, factCount, factDates, isProfile, liveCount, locate,
-  scopeViews, summaryNote, withEdit, withFact, withoutFact, type Profile, type ProfileFact, type ScopeView,
+  scopeViews, withEdit, withFact, withoutFact, type Profile, type ProfileFact, type ScopeView,
 } from './profile'
 
 /** 我的画像 (#1167): what 夹夹 keeps about the signed-in person (#1157), by where it came from, each with
@@ -56,11 +56,11 @@ export function ProfilePage() {
   return (
     <div className="mx-auto flex w-full max-w-220 flex-col gap-8">
       <div className="flex flex-col gap-2.5">
-        <nav aria-label="面包屑" className="flex gap-2.5 text-sm text-muted-foreground"><a href="/home" className="text-link">工作台</a><span>/</span><span>我的画像</span></nav>
+        <nav aria-label="面包屑" className="flex gap-2.5 text-sm text-muted-foreground"><a href="/account" className="text-link">账号设置</a><span>/</span><span>我的画像</span></nav>
         <h1 className="font-heading text-[38px] leading-tight">我的画像</h1>
         <p className="text-base leading-relaxed text-muted-foreground">夹夹从你和它的问答里记下的背景，用来调整回答的深浅。只有你能看到，可以改写或删掉。</p>
       </div>
-      {failed ? <LoadFailed message={res.error!.message} busy={res.busy} onRetry={res.retry} /> : <Loaded res={{ ...res, loading: res.loading && !data }} skeleton={3} missing={<StateView kind="unavailable" title="画像还没开放" description="这个功能还在测试，开放的时候会在群里说。" action={<a href="/home" className="text-link">回到工作台</a>} />}>
+      {failed ? <LoadFailed message={res.error!.message} busy={res.busy} onRetry={res.retry} /> : <Loaded res={{ ...res, loading: res.loading && !data }} skeleton={3} missing={<StateView kind="unavailable" title="画像还没开放" description="这个功能还在测试，开放的时候会在群里说。" action={<a href="/account" className="text-link">回到账号设置</a>} />}>
         {data && (scopes.length ? (
           <>
             <p className="text-[15px] text-muted-foreground">共 {factCount(data)} 条{liveCount(data) < factCount(data) ? `，回答时会用到其中 ${liveCount(data)} 条` : ''}</p>
@@ -85,7 +85,7 @@ function LoadFailed({ message, busy, onRetry }: { message: string; busy: boolean
       </div>
       <span className="flex flex-wrap items-center gap-3">
         <button type="button" disabled={busy} onClick={onRetry} className="flex h-10 items-center rounded-xl border bg-card px-4 text-sm font-bold disabled:opacity-60">重试</button>
-        <a href="/home" className="text-link">回到工作台</a>
+        <a href="/account" className="text-link">回到账号设置</a>
       </span>
     </section>
   )
@@ -209,17 +209,4 @@ function FactRow({ fact: f, onEdit, onDelete }: { fact: ProfileFact; onEdit: Act
   )
 }
 
-/** The workspace line (#1167): only while the interface answers, so nothing shows before it opens. */
-export function ProfileSummary() {
-  const { me } = useAccount()
-  // Not asked while the interface is off (#1317): the 404 would only land in the console.
-  const res = useResource<Profile>(featureOn(me, 'profile') ? PROFILE_PATH : null, { validate: isProfile })
-  if (!res.data) return null
-  return (
-    <p aria-label="我的画像" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border bg-card px-5 py-3.5 text-[15px]">
-      <span className="font-bold">我的画像</span>
-      <span className="text-muted-foreground">{summaryNote(res.data)}</span>
-      <a href={PROFILE_PAGE} className="ml-auto flex min-h-11 items-center gap-1 font-bold text-link">去看看<ArrowRight className="size-3.5" /></a>
-    </p>
-  )
-}
+export { ProfileSummary } from './ProfileSummary'

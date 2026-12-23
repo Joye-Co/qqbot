@@ -80,7 +80,7 @@ export function BindPage() {
               <PartyPopper className="size-10 text-primary transition-[opacity,scale,rotate] delay-75 duration-400 ease-out starting:-rotate-12 starting:scale-90 starting:opacity-0" />
               <span className="font-heading text-2xl">绑定好了</span>
               <span className="text-sm text-muted-foreground">{binding.data?.bound && binding.data.inGroup ? '已确认你还在群里，现在是群友身份。' : '绑定成功，但暂时没查到你在群里，所以还是邮箱账号。'}</span>
-              <a href="/home" className="press mt-2 flex h-11 items-center rounded-xl bg-primary px-5 text-sm font-bold text-primary-foreground no-underline">回到工作台</a>
+              <a href="/" className="press mt-2 flex h-11 items-center rounded-xl bg-primary px-5 text-sm font-bold text-primary-foreground no-underline">回到工作台</a>
             </div>
           ) : <>
             <Step n={1} title="你的绑定码">
@@ -115,7 +115,7 @@ export function BindPage() {
               </div>
             ))}
             <p className="rounded-xl bg-coral-soft px-4 py-3 text-[13px] leading-relaxed">绑定码 10 分钟内有效，只能用一次。不要把绑定码发给别人，也不要替别人发送：回复“确认”前，先看清夹夹报的邮箱是不是你自己的。</p>
-            <a href="/home" className="self-end text-sm font-bold text-link">暂不绑定</a>
+            <a href="/" className="self-end text-sm font-bold text-link">暂不绑定</a>
           </>}
         </section>
       </div>

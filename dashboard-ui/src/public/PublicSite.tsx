@@ -10,7 +10,6 @@ import { documentTitle, navLabelFor, parseRoute, threadHref } from './route'
 import { useSectionOpen } from './use-section-open'
 import { interceptClicks, navigate, useLocationKey } from './router'
 import { interceptLoginCta } from './login-cta.ts'
-import { CommandPalette } from './CommandPalette'
 import { usePaletteHotkey } from './palette-keys'
 import { AgentPanel } from './AgentPanel'
 import { AppSidebar } from './AppSidebar'
@@ -28,8 +27,9 @@ import { loginHrefFor } from './guest-login'
 import { ChunkErrorBoundary } from '@/components/site/ChunkErrorBoundary'
 import { ssrBodyFor } from './ssr-body'
 
-// The canvas, its sandbox and the MCP Apps bridge load only when a view is opened.
+// The canvas, its sandbox, the MCP Apps bridge and the search palette load only when opened.
 const CanvasPanel = lazy(() => import('./sandbox/CanvasPanel'))
+const CommandPalette = lazy(() => import('./CommandPalette').then(m => ({ default: m.CommandPalette })))
 
 // #1359: every page except the home page is its own chunk, fetched when its route is first visited.
 // A static import of a page here puts it (and its markdown / chart dependencies) back in the entry chunk
@@ -49,7 +49,6 @@ const SearchPage = lazy(() => import('./SearchPage').then(m => ({ default: m.Sea
 const LoginPage = lazy(() => import('./LoginPage').then(m => ({ default: m.LoginPage })))
 const AccountPage = lazy(() => import('./AccountPage').then(m => ({ default: m.AccountPage })))
 const BindPage = lazy(() => import('./BindPage').then(m => ({ default: m.BindPage })))
-const WorkspacePage = lazy(() => import('./WorkspacePage').then(m => ({ default: m.WorkspacePage })))
 const ProfilePage = lazy(() => import('./ProfilePage').then(m => ({ default: m.ProfilePage })))
 const UpdatesPage = lazy(() => import('./UpdatesPage').then(m => ({ default: m.UpdatesPage })))
 const WeeklyPage = lazy(() => import('./WeeklyPage').then(m => ({ default: m.WeeklyPage })))
@@ -92,6 +91,11 @@ export function PublicSite() {
   useEffect(() => { reportIdentify(account.me?.id) }, [account.me?.id])
   const canvas = useCanvas()
   const onHome = route.page === 'home' && !closed
+
+  // Legacy /home bookmarks redirect to the unified workspace on /.
+  useEffect(() => {
+    if (route.page === 'workspace') navigate('/', { replace: true })
+  }, [route.page])
 
   // /c/<id> opens that conversation once the account is known; the address then follows the conversation, so a refresh comes back to it.
   const routeThread = route.page === 'home' ? route.id : ''
@@ -139,7 +143,7 @@ export function PublicSite() {
     : route.page === 'login' ? <LoginPage />
     : route.page === 'account' ? <AccountPage />
     : route.page === 'bind' ? <BindPage />
-    : route.page === 'workspace' ? <WorkspacePage />
+    : route.page === 'workspace' ? loading
     : route.page === 'profile' ? <ProfilePage />
     : route.page === 'updates' ? <UpdatesPage releases={releases} />
     : route.page === 'weekly' ? <WeeklyPage week={route.id} />
@@ -169,14 +173,14 @@ export function PublicSite() {
     <div className={`flex bg-background text-foreground max-lg:flex-col ${height}`}>
       {/* First Tab on every page (#827). The router would treat #main as a page change, so focus moves here. */}
       <a href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')?.focus() }} className="fixed top-3 left-3 z-[60] -translate-y-24 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground no-underline focus:translate-y-0">跳到正文</a>
-      <AppSidebar links={links} active={active} agent={agent} signedIn={signedIn} user={user} loginHref={loginHref} showLogin={showLogin} isAdmin={isAdmin} mcp={mcpOn} onSearch={openPalette}
+      <AppSidebar links={links} active={active} agent={agent} signedIn={signedIn} isMember={account.me?.tier === 'member'} user={user} loginHref={loginHref} showLogin={showLogin} isAdmin={isAdmin} mcp={mcpOn} onSearch={openPalette}
         updates={<UpdatesHint releases={releases} onUpdatesPage={route.page === 'updates'} wide />} />
       <div data-scroll-root className="flex min-h-0 min-w-0 flex-1 flex-col">
         {main}
         {!onHome && !inbox && <SiteFooter isAdmin={isAdmin} mcp={mcpOn} />}
       </div>
       {canvas && <Suspense fallback={null}><CanvasPanel canvas={canvas} onFollowUp={text => agent.ask(text)} /></Suspense>}
-      <CommandPalette key={palette ? 'open' : 'closed'} open={palette} onOpenChange={setPalette} links={links} />
+      {palette && <Suspense fallback={null}><CommandPalette open={palette} onOpenChange={setPalette} links={links} /></Suspense>}
     </div>
     </McpOn.Provider>
     </AgentCtx.Provider>
