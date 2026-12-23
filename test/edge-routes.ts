@@ -2013,3 +2013,85 @@ test("withdrawing a source message or a report changes the next reports list res
   bumpDomain(raw, "reports");
   assert.deepEqual(await ids(), [C]);
 });
+
+test("public entries, topics and entry-stats redact accounts and pseudonymize member nicknames (#20)", async () => {
+  clearPublicReads();
+  clearProjectionCache();
+  const raw = database();
+  seed(raw);
+  // Seed synthetic pseudonyms: 群友1 is admin (maps to 群友 1), 群友2 has a Chinese nickname, 群友3 has a Latin nickname.
+  raw.prepare("INSERT INTO kv_state(namespace, key, value, updated_at) VALUES ('projection', 'admin_label', '群友1', '2026-09-20T00:00:00.000Z') ON CONFLICT(namespace, key) DO UPDATE SET value = excluded.value").run();
+  raw.prepare("INSERT INTO dashboard_pseudonyms(hash, seq, nick) VALUES ('0000000000000001', 1, '星尘管理员')").run();
+  raw.prepare("INSERT INTO dashboard_pseudonyms(hash, seq, nick) VALUES ('0000000000000002', 2, '星尘旅人')").run();
+  raw.prepare("INSERT INTO dashboard_pseudonyms(hash, seq, nick) VALUES ('0000000000000003', 3, 'Kaito')").run();
+  // Synthetic topic with QQ/group numbers and member nicknames in name, intro, and step name.
+  raw.prepare("INSERT INTO topic_nodes(id, name, intro, parent_id, position, created_at, updated_at) VALUES ('agent-notes', '星尘旅人 Agent 笔记 群 80861001', '联系 QQ 80862002 找星尘旅人和 Kaito 讨论', NULL, 10, '2026-09-20T00:00:00.000Z', '2026-09-20T00:00:00.000Z')").run();
+  raw.prepare("INSERT INTO topic_nodes(id, name, intro, parent_id, position, created_at, updated_at) VALUES ('agent-notes-s0', 'Kaito 入门 80863003', '', 'agent-notes', 0, '2026-09-20T00:00:00.000Z', '2026-09-20T00:00:00.000Z')").run();
+  // Topic whose stored intro is solely an account number must still yield a clean non-empty intro.
+  raw.prepare("INSERT INTO topic_nodes(id, name, intro, parent_id, position, created_at, updated_at) VALUES ('only-qq-intro', '纯号码简介 80864004', 'QQ 80865005', NULL, 11, '2026-09-20T00:00:00.000Z', '2026-09-20T00:00:00.000Z')").run();
+  const nowIso = new Date().toISOString();
+  insertEntry(raw, {
+    ...entryRow("nick-entry", "星尘旅人总结的缓存方案 80866006", "published", true, S(1)),
+    conclusion: "Kaito 和群友1都建议先测延迟 80867007",
+    points: ["星尘旅人实测有效", "Kaito 补充边界 80868008"],
+    topicId: "agent-notes",
+    step: 0,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+  raw.prepare("UPDATE entries SET discussion = ? WHERE id = ?").run(JSON.stringify({
+    sides: [{ label: "星尘旅人方案", reasons: ["Kaito 建议先加缓存 80869009"] }],
+    consensus: "群友1总结共识",
+  }), "nick-entry");
+  raw.prepare("INSERT INTO entry_revisions(entry_id, at, summary) VALUES ('nick-entry', ?, '星尘旅人补充了结论')").run(nowIso);
+
+  const env = envOf(raw);
+  // Cold single-entry lookup (?id=) must redact accounts and pseudonymize nicknames too.
+  const coldDetail = await call(env, "GET", "/api/public/entries?id=nick-entry");
+  assert.equal(coldDetail.status, 200, coldDetail.text);
+  const item = coldDetail.body.items[0];
+  const serializedDetail = JSON.stringify(item);
+  for (const leaked of ["星尘旅人", "星尘管理员", "Kaito", "群友1", "80861001", "80862002", "80863003", "80866006", "80867007", "80868008", "80869009"]) {
+    assert.equal(serializedDetail.includes(leaked), false, `entry detail leaked ${leaked}: ${serializedDetail}`);
+  }
+  assert.match(item.title, /群友 \d+总结的缓存方案/);
+  assert.match(item.conclusion, /群友 \d+ 和群友 1都建议先测延迟/);
+  assert.match(item.topic.name, /群友 \d+ Agent 笔记/);
+  assert.match(item.stepName, /群友 \d+ 入门/);
+  assert.match(item.discussion.consensus, /群友 1总结共识/);
+  assert.ok(item.revisions.some((r) => /群友 \d+补充了结论/.test(r.summary)));
+
+  // List endpoints: /api/public/entries, /api/public/topics, /api/public/topics?id=, /api/public/entry-stats.
+  const list = await call(env, "GET", "/api/public/entries?pageSize=50");
+  assert.equal(list.status, 200);
+  const fromList = list.body.items.find((e) => e.id === "nick-entry");
+  const { revisions: _rev, contributors: _contrib, ...coldRest } = item;
+  assert.deepEqual(fromList, coldRest, "warm list entry matches cold detail entry");
+
+  const topics = await call(env, "GET", "/api/public/topics");
+  assert.equal(topics.status, 200);
+  const topicsText = JSON.stringify(topics.body);
+  for (const leaked of ["星尘旅人", "Kaito", "80861001", "80862002", "80863003", "80864004", "80865005"]) {
+    assert.equal(topicsText.includes(leaked), false, `/api/public/topics leaked ${leaked}: ${topicsText}`);
+  }
+  const agentNotes = topics.body.items.find((t) => t.id === "agent-notes");
+  assert.match(agentNotes.name, /群友 \d+ Agent 笔记/);
+  assert.match(agentNotes.intro, /找群友 \d+和 群友 \d+ 讨论/);
+  assert.match(agentNotes.steps[0].name, /群友 \d+ 入门/);
+  const onlyQq = topics.body.items.find((t) => t.id === "only-qq-intro");
+  assert.ok(onlyQq.intro.trim().length > 0, "redacted-to-empty intro falls back to a non-empty intro");
+
+  const topicDet = await call(env, "GET", "/api/public/topics?id=agent-notes");
+  assert.equal(topicDet.status, 200);
+  const topicDetText = JSON.stringify(topicDet.body);
+  for (const leaked of ["星尘旅人", "Kaito", "80861001", "80862002", "80863003", "80866006"]) {
+    assert.equal(topicDetText.includes(leaked), false, `/api/public/topics?id= leaked ${leaked}: ${topicDetText}`);
+  }
+
+  const stats = await call(env, "GET", "/api/public/entry-stats");
+  assert.equal(stats.status, 200);
+  const statsText = JSON.stringify(stats.body);
+  for (const leaked of ["星尘旅人", "80861001"]) {
+    assert.equal(statsText.includes(leaked), false, `/api/public/entry-stats leaked ${leaked}: ${statsText}`);
+  }
+});
