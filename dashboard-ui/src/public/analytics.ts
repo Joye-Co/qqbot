@@ -188,7 +188,7 @@ export async function runQuestionTracking<T extends { status: QuestionOutcome; t
 
 export const SOURCE_TYPES = ['条目', '问答', '专题', '面经', '周报'] as const
 export type SourceType = (typeof SOURCE_TYPES)[number]
-export const AGENT_ENTRIES = ['右下角', '顶栏', '侧栏', '页面', '工作台', '接着问', '新对话', '推荐问题', '示例', '对话列表', '收件箱', '搜索', '首页'] as const
+export const AGENT_ENTRIES = ['右下角', '顶栏', '侧栏', '页面', '工作台', '接着问', '新对话', '推荐问题', '示例', '对话列表', '收件箱', '搜索', '首页', '快捷启动', '带这篇问'] as const
 const isSourceType = (type: string): type is SourceType => (SOURCE_TYPES as readonly string[]).includes(type)
 const SOURCE_ID = /^[\w-]{1,64}$/
 const PAGE_SOURCE: Partial<Record<string, SourceType>> = { entry: '条目', qa: '问答', interviews: '面经', reports: '周报' }
@@ -401,7 +401,7 @@ export function supportReportEvent(result: unknown, attachment: unknown, isAdmin
 }
 
 /** Destinations `nav_click` may name (#494). A different label is dropped, not rewritten. */
-export const NAV_CLICK_ITEMS = ['问答', '精华', '关于', '面经', '周报', '话题', '答案', '原始讨论', '更新', '社区讨论'] as const
+export const NAV_CLICK_ITEMS = ['问答', '精华', '关于', '面经', '周报', '话题', '答案', '原始讨论', '更新', '社区讨论', '工作台', '知识库', '接入 MCP'] as const
 export type NavClickItem = (typeof NAV_CLICK_ITEMS)[number]
 /** `drawer` is the phone menu. `sidebar` is the desktop top bar and the desktop sidebar. */
 export const NAV_CLICK_SURFACES = ['drawer', 'sidebar'] as const

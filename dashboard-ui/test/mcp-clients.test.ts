@@ -34,5 +34,5 @@ test('after login the consent page is a full page load; every other next stays i
   assert.equal(safeNext(next), next, 'the login page keeps it as next')
   assert.equal(isServerPath(next), true)
   for (const other of ['/home', '/account', '/oauth/token', '/oauth/authorizeX?a=1']) assert.equal(isServerPath(other), false, other)
-  assert.equal(safeNext('//evil.example/oauth/authorize?a=1'), '/home', 'still no protocol-relative next')
+  assert.equal(safeNext('//evil.example/oauth/authorize?a=1'), '/', 'still no protocol-relative next')
 })

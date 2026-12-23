@@ -85,13 +85,11 @@ test('library search: a URL with q filters the list, and a URL without q does no
   assert.equal(new URLSearchParams(entriesListQuery({ topic: 'career', type: '', q: '' }, 2, 24)).has('q'), false)
 })
 
-test('nav: the knowledge-base nav is the only visitor nav (#900)', () => {
+test('nav: one visitor nav; answers and topics sit under 知识库', () => {
   assert.equal(publicNav.length, 0, 'no entries-live argument')
-  assert.deepEqual(publicNav().map(l => l.label), ['答案', '社区讨论', '话题', '面经', '更新', '关于'])
-  assert.equal(navLabelFor('topics'), '话题')
+  assert.deepEqual(publicNav().map(l => l.label), ['工作台', '知识库', '关于'])
   for (const link of publicNav()) assert.notEqual(parseRoute(link.href, '').page, 'notfound', link.href)
-  assert.equal(navLabelFor('library'), '答案')
-  assert.equal(navLabelFor('entry'), '答案', 'an entry is one of the answers')
+  for (const page of ['topics', 'library', 'entry'] as const) assert.equal(navLabelFor(page), '知识库', page)
 })
 
 test('types: every backend entry type has a label and its own tint', () => {

@@ -43,8 +43,8 @@ g.fetch = (async (url: string, init?: RequestInit) => {
   if (target.includes('/api/auth/me')) return Response.json({ loggedIn: true, tier: 'member', email: 'a@example.org', id: '11111111-2222-4333-8444-555555555555', isAdmin: false })
   if (target.includes('/api/agent/quota')) return Response.json({ tier: 'account', limit: 20, remaining: 19 })
   if (target.includes('/api/agent/stop')) { calls.push('stop'); return Response.json({ ok: true, stopped: true }) }
-  if (target.includes('/api/agent/chat')) {
-    const question = JSON.parse(String(init?.body)).message as string
+  if (target.includes('/api/agent/run')) {
+    const question = JSON.parse(String(init?.body)).messages.at(-1).content as string
     calls.push(`chat:${question}`)
     if (chatMode === 'busy') return Response.json({ error: '夹夹还在回答上一句，可以点停止后马上问', code: 'busy' }, { status: 429 })
     const signal = init!.signal as AbortSignal
@@ -52,7 +52,7 @@ g.fetch = (async (url: string, init?: RequestInit) => {
     const stream = new ReadableStream<Uint8Array>({
       start(c) {
         const enc = new TextEncoder()
-        finish = text => { c.enqueue(enc.encode(`event: done\ndata: ${JSON.stringify({ text, remaining: 18, turnId: `turn-${chats.length}`, retrieved: 0 })}\n\n`)); c.close() }
+        finish = text => { c.enqueue(enc.encode(`data: ${JSON.stringify({ type: 'TEXT_MESSAGE_CONTENT', delta: text })}\n\ndata: ${JSON.stringify({ type: 'RUN_FINISHED', result: { remaining: 18, turnId: `turn-${chats.length}`, retrieved: 0 } })}\n\n`)); c.close() }
         signal.addEventListener('abort', () => c.error(new Error('aborted')), { once: true })
       },
     })

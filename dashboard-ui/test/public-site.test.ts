@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { contentTitle, documentTitle, qaPageTitle, isVisitorHome, parseRoute, qaCanonicalReplace, qaHref, reportHref, interviewHref, publicNav, navLabelFor, resolveQaLink, pageForQaIndex, topicItemHref, picksHref, matchesPublicId, standaloneRedirect } from '../src/public/route.ts'
+import { contentTitle, documentTitle, qaPageTitle, parseRoute, qaCanonicalReplace, qaHref, reportHref, interviewHref, publicNav, navLabelFor, resolveQaLink, pageForQaIndex, topicItemHref, picksHref, matchesPublicId, standaloneRedirect } from '../src/public/route.ts'
 import { isContentDetailPath } from '../src/public/analytics.ts'
 import { answerLength, excerpt, initialOf, kindLabel, interviewTags, beijingTime, reportHeading, weekday } from '../src/public/present.ts'
 import { conversationsQuery, qaSearchText, QA_SEARCH_MAX, speakerHref, speakerParam, SPEAKER_MAX, withoutSearchParam } from '../src/public/qa-filters.ts'
@@ -98,23 +98,6 @@ test('route: titles use the #417 names, and a content page is titled by its cont
   assert.doesNotMatch(html, /Joye|粉丝群|群知识库/)
 })
 
-test('signed-in visitor homepage is replaced with the workspace (#544)', () => {
-  const site = readFileSync(new URL('../src/public/PublicSite.tsx', import.meta.url), 'utf8')
-  assert.match(site, /isVisitorHome\(location\.pathname, location\.search\)/)
-  assert.match(site, /navigate\('\/home', \{ replace: true \}\)/)
-  assert.match(site, /route\.page === 'home' && account\.state === 'in'/)
-})
-
-test('route: a signed-in reader leaves the visitor homepage for the workspace (#544)', () => {
-  assert.equal(isVisitorHome('/', ''), true)
-  assert.equal(isVisitorHome('/index.html', ''), true)
-  assert.equal(isVisitorHome('/index.html', '#join'), true)
-  assert.equal(isVisitorHome('/', '?view=qa&id=c1'), false)
-  assert.equal(isVisitorHome('/', '?view=reports&id=r9'), false)
-  assert.equal(isVisitorHome('/home', ''), false)
-  assert.equal(isVisitorHome('/entries', ''), false)
-})
-
 test('route: /k/<id> and /knowledge are not pages; the Worker 301s them (#906)', () => {
   for (const path of ['/k/sample-summary', '/k/k-feed-1', '/k/not_valid', '/k/a/b', '/knowledge']) assert.equal(parseRoute(path, '').page, 'notfound', path)
   const qaId = 'a'.repeat(24)
@@ -137,7 +120,7 @@ test('route: links are built for the new paths and ids are encoded', () => {
   assert.equal(isContentDetailPath('/reports'), false)
   assert.equal(isContentDetailPath('/reports?id=w1'), true)
   assert.equal(interviewHref(''), '/interviews')
-  assert.deepEqual(publicNav().map(l => l.label), ['答案', '社区讨论', '话题', '面经', '更新', '关于'])
+  assert.deepEqual(publicNav().map(l => l.label), ['工作台', '知识库', '关于'])
   assert.equal(publicNav().some(l => l.label === '精华' || l.href === '/knowledge'), false)
   for (const link of publicNav()) assert.notEqual(parseRoute(link.href, '').page, 'notfound', link.href)
 })
@@ -153,19 +136,11 @@ test('route: /topics?filter=picks is the 推荐 list (#533, #905)', () => {
   assert.equal(picksHref(), '/topics?filter=picks', 'the 推荐 list carries no query')
 })
 
-test('nav: 推荐 highlights 话题 and is titled 推荐 (#645, #905)', () => {
-  const views: [string, string][] = [
-    ['/topics', ''],
-    ['/topics', '?filter=picks'],
-  ]
-  const nav = publicNav()
-  for (const [path, search] of views) {
-    const label = navLabelFor(parseRoute(path, search).page)
-    const active = nav.filter(link => link.label === label)
-    assert.equal(label, '话题', `${path}${search}`)
-    assert.equal(active.length, 1, `${path}${search}`)
-    assert.equal(active[0].href, '/topics')
+test('nav: every list and detail page sits under 知识库; 推荐 keeps its own tab title (#645, #905)', () => {
+  for (const [path, search] of [['/topics', ''], ['/topics', '?filter=picks'], ['/entries', ''], ['/interviews', ''], ['/reports', ''], ['/a/x', ''], ['/discussions', '']]) {
+    assert.equal(navLabelFor(parseRoute(path, search).page), '知识库', `${path}${search}`)
   }
+  assert.ok(publicNav().some(link => link.label === '知识库' && link.href === '/entries'))
   assert.equal(documentTitle(parseRoute('/topics', '?filter=picks').page), '推荐 · 夹夹')
   assert.equal(documentTitle(parseRoute('/topics', '').page), '话题 · 夹夹')
 })

@@ -58,8 +58,8 @@ g.fetch = (async (url: string) => {
     return Response.json({ loggedIn: true, tier: 'member', email: 'a@example.org', id: '11111111-2222-4333-8444-555555555555', isAdmin: meAdmin })
   }
   if (target.includes('/api/agent/quota')) return Response.json({ tier: 'account', limit: 20, remaining: 19 })
-  if (target.includes('/api/agent/chat')) {
-    const body = 'event: done\ndata: {"text":"答完了","remaining":18,"threadId":"t1","turnId":"turn-1","retrieved":1,"provider":"deepseek-official"}\n\n'
+  if (target.includes('/api/agent/run')) {
+    const body = 'data: {"type": "TEXT_MESSAGE_CONTENT", "delta": "答完了"}\n\ndata: {"type": "RUN_FINISHED", "result": {"jiajiaThreadId": "t1", "remaining": 18, "turnId": "turn-1", "retrieved": 1, "provider": "deepseek-official"}}\n\n'
     return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
   }
   if (target.includes('/api/public/entries')) return Response.json({ items: [ENTRY], total: 1, page: 1, pageSize: 1 })

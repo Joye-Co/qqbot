@@ -12,7 +12,7 @@ export function SupportReport({ signedIn, loginHref, isAdmin, initialDescription
   const [sent, setSent] = useState(false)
   const [retry, setRetry] = useState(false)
   const alertRef = useRef<HTMLParagraphElement>(null)
-  // The notice sits above 发送 (#709); on a short screen the docked input can still cover it, so bring it into view.
+  // The notice sits above 发送 (#709); on a short screen the composer can still cover it, so bring it into view.
   useEffect(() => { if (note) alertRef.current?.scrollIntoView?.({ block: 'center' }) }, [note])
 
   if (!open) {
