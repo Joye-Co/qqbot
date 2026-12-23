@@ -6,11 +6,11 @@ import { DatabaseSync } from "node:sqlite";
 import { createFauxCore, fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
 import { nodeSql, type SqlDb } from "../src/db/sql.js";
 import { fakeD1 } from "./fake-d1.js";
-import { buildEpisodesFromRows, packEpisodePasses, type RawChatRow } from "../src/dream/episodes.js";
+import { buildEpisodesFromRows, EPISODE_TRUNCATED_NOTE, EPISODE_WINDOW, packEpisodePasses, type RawChatRow } from "../src/dream/episodes.js";
 import { DREAM_PERSONA_HEADING, renderDreamPersona, sanitizeDreamText } from "../src/dream/sanitize.js";
 import { corpusKeyForUrl, htmlToArticleMarkdown, parseSitemapArticles, syncBlogToCorpus } from "../src/dream/blog-sync.js";
 import { applyDreamRun, listActiveDreamTakes, readDreamPersona, rollbackDreamPersona } from "../src/dream/store.js";
-import { parseDreamModelJson, runDreamCycle } from "../src/dream/engine.js";
+import { DREAM_SYSTEM_PROMPT, parseDreamModelJson, runDreamCycle } from "../src/dream/engine.js";
 import { DREAM_CRON, dreamGenerator, handleDreamRun, runDreamJob } from "../src/group-agent/dream-job.js";
 import { groupSystemPrompt, readPromptState } from "../src/group-agent/prompt.js";
 import { createGroupTools, groupToolDeps } from "../src/group-agent/host-tools.js";
@@ -101,6 +101,63 @@ test("#1718 episodes: keeps rapid-fire <15 char owner lines, expands 50/25 conte
   assert.equal(ep.text.includes("foo@bar.com"), false);
 
   assert.equal(packEpisodePasses([ep], 120_000).length, 1);
+});
+
+test("episodes: preserves >900-char bot replies intact and marks over-cap excerpts explicitly for dreaming", () => {
+  const base = Date.parse("2026-11-13T04:00:00.000Z");
+  const longBotTail = "完整收尾句号。";
+  const longBotText = `${"技".repeat(1400)}${longBotTail}`;
+  const overflowCount = 120;
+  const overCapBotText = `${"详".repeat(EPISODE_WINDOW.maxBotChars)}${"余".repeat(overflowCount)}`;
+  const rows: RawChatRow[] = [
+    {
+      seq: 1,
+      at: new Date(base).toISOString(),
+      day: "2026-11-13",
+      role: "bot",
+      user_id: MEMBER_A,
+      text: longBotText,
+      reply_to: null,
+      turn_id: "301",
+    },
+    {
+      seq: 2,
+      at: new Date(base + 30_000).toISOString(),
+      day: "2026-11-13",
+      role: "bot",
+      user_id: MEMBER_A,
+      text: overCapBotText,
+      reply_to: null,
+      turn_id: "302",
+    },
+    {
+      seq: 3,
+      at: new Date(base + 60_000).toISOString(),
+      day: "2026-11-13",
+      role: "user",
+      user_id: OWNER,
+      text: "这段机制讲得没问题",
+      reply_to: null,
+      turn_id: "303",
+    },
+  ];
+
+  const episodes = buildEpisodesFromRows(rows, new Set([OWNER]));
+  assert.equal(episodes.length, 1);
+  const lines = episodes[0]!.text.split("\n");
+  const longLine = lines.find((line) => line.includes(longBotTail));
+  assert.ok(longLine, "bot replies above 900 chars must not be silently truncated");
+  assert.equal(longLine.includes(EPISODE_TRUNCATED_NOTE), false);
+
+  const overCapLine = lines.find((line) => line.includes("详".repeat(20)));
+  assert.ok(overCapLine, "over-cap bot reply should still be included");
+  assert.equal(overCapLine.includes(EPISODE_TRUNCATED_NOTE), true);
+  assert.equal(overCapLine.includes(`后略 ${overflowCount} 字`), true);
+  assert.equal(overCapLine.includes("余"), false);
+
+  assert.equal(DREAM_SYSTEM_PROMPT.includes(EPISODE_TRUNCATED_NOTE), true);
+  assert.match(DREAM_SYSTEM_PROMPT, /合并转发/);
+  assert.match(DREAM_SYSTEM_PROMPT, /严禁.*硬字数上限/);
 });
 
 test("#1718 sanitizer: strips QQ/group/phone numbers, emails, paths and secrets while keeping technical numbers like 256000 and 10x", () => {
