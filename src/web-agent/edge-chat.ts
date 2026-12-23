@@ -180,14 +180,17 @@ export async function edgeChat(viewer: EdgeViewer, rawMessage: unknown, emit: Ed
 
     // #1546: the card session exists before retrieval so every id the model is shown is registered as citable.
     cardSession = deps.cards ? createCardSession(d1CardChecks(deps.sql, scope), call => emit.tool?.(call)) : undefined;
+    const entryIds = (sources: readonly GroundedSource[]) => sources.filter(s => s.citeId.startsWith('e:')).map(s => s.citeId.slice(2));
     const qaIds = (sources: readonly GroundedSource[]) => sources.filter(s => s.citeId.startsWith('q:')).map(s => s.citeId.slice(2));
     if (cardSession) {
       cardSession.scanTopics(promptContext);
+      if (ref?.kind === 'entry') cardSession.allowEntries([ref.id]);
       if (ref?.kind === 'qa') cardSession.allowAnswers([ref.id]);
     }
     let retrieved = 0;
     const prepared = await quiet(() => prepareRetrieval(deps.sql, message, scope, fromSearch), { block: '', sources: [] as GroundedSource[], career: undefined as boolean | undefined });
     retrieved += prepared.sources.length;
+    cardSession?.allowEntries(entryIds(prepared.sources));
     cardSession?.allowAnswers(qaIds(prepared.sources));
     cardSession?.scanTopics(prepared.block);
     const grounded = [...prepared.sources];
@@ -195,6 +198,7 @@ export async function edgeChat(viewer: EdgeViewer, rawMessage: unknown, emit: Ed
       const found = await searchCorpus(deps.sql, query, scope);
       const hits = visibleHits(query, found);
       retrieved += hits.entries.length + hits.qa.length;
+      cardSession?.allowEntries(hits.entries.flatMap(h => (h.id ? [h.id] : [])));
       cardSession?.allowAnswers(hits.qa.flatMap(h => (h.id ? [h.id] : [])));
       for (const source of groundedSources(query, found)) {
         if (!grounded.some(s => s.citeId === source.citeId)) grounded.push(source);
@@ -257,6 +261,8 @@ export async function edgeChat(viewer: EdgeViewer, rawMessage: unknown, emit: Ed
     text = noteCareerMiss(text, !!prepared.career, retrieved);
     if (!text) { cardSession?.discard(); return ended({ status: 'failed', ...(retrieved > 0 ? { retrieved } : {}) }); }
     cardSession?.commit();
+    const shownCards = cardSession?.shownCards();
+    if (log && shownCards?.length) log.cards = [...shownCards];
     stream.finish(text);
     const at = new Date(now()).toISOString();
     let saved: string | undefined;

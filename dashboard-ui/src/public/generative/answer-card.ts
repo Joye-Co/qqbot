@@ -1,18 +1,33 @@
-// 答案卡片 (#1394): a `show_answer_card { qaId }` call shows one public Q&A, the page /qa/<编号>-<短名>. The id is a
-// `public_qa` id, the only kind the agent may cite with a card (src/web-agent/card-tools.ts). The card reads the Q&A
-// itself; text goes through the page redaction. Pure.
-import type { Conversation, PageData } from '@/types'
+// 答案卡片 (#1394): a `show_answer_card { qaId }` call shows one public Q&A, the page /qa/<编号>-<短名>,
+// with optional expandable prior context (`qa.context`) when the question was a follow-up. The id is a
+// `public_qa` id, the only kind the agent may cite with this card (src/web-agent/card-tools.ts). Pure.
+import type { Conversation, Message, PageData } from '@/types'
 import { qaHref } from '../route.ts'
-import { excerpt } from '../present.ts'
+import { beijingTime, excerpt, initialOf, publicText } from '../present.ts'
 
 export const TITLE_MAX = 60
 export const SUMMARY_MAX = 140
+export const CONTEXT_TEXT_MAX = 220
 
 /** The same read as the Q&A page (QaPage `Thread`), so a withdrawn or hidden Q&A is gone here exactly when it is gone there. */
 export const answerCardUrl = (qaId: string) => `/api/public/conversations?${new URLSearchParams({ id: qaId })}`
 
-export type AnswerCardView = { id: string; title: string; summary: string; href: string; date: string; topic: string | null }
+export type AnswerContextItem = { id: string; role: 'user' | 'bot'; speaker: string; initial: string; time: string; text: string }
+export type AnswerCardView = { id: string; title: string; summary: string; href: string; date: string; topic: string | null; context: AnswerContextItem[] }
 type Qa = Extract<Conversation, { kind: 'qa' }>
+
+function formatContext(messages?: readonly Message[]): AnswerContextItem[] {
+  if (!Array.isArray(messages) || !messages.length) return []
+  return messages.flatMap((m, i) => {
+    if (!m || typeof m.text !== 'string') return []
+    const text = excerpt(m.text, CONTEXT_TEXT_MAX)
+    if (!text) return []
+    const role: 'user' | 'bot' = m.role === 'bot' ? 'bot' : 'user'
+    const speaker = role === 'bot' ? '夹夹' : publicText(m.speaker || '群友')
+    const time = typeof m.t === 'string' && Number.isFinite(Date.parse(m.t)) ? beijingTime(m.t) : ''
+    return [{ id: m.id || `ctx-${i}`, role, speaker, initial: initialOf(role === 'bot' ? 'bot' : speaker), time, text }]
+  })
+}
 
 export function answerCardView(qa: Qa): AnswerCardView {
   return {
@@ -22,6 +37,7 @@ export function answerCardView(qa: Qa): AnswerCardView {
     href: qaHref(qa.id, qa.path),
     date: qa.t.slice(0, 10),
     topic: qa.topic ? excerpt(qa.topic.name, 24) : null,
+    context: formatContext(qa.context),
   }
 }
 

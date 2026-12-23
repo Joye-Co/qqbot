@@ -14,8 +14,8 @@ export type AguiEventType = typeof AGUI_EVENT_TYPES[number]
 /** One decoded frame. Fields are read defensively by the reducer: a frame is untrusted input. */
 export type AguiEvent = { type: string } & Record<string, unknown>
 
-/** The four kinds of activity an answer can carry. Anything else in ACTIVITY_SNAPSHOT is dropped. */
-export const ACTIVITY_KINDS = ['answer_card', 'topic_card', 'interactive_view', 'mcp_app'] as const
+/** The kinds of activity an answer can carry. Anything else in ACTIVITY_SNAPSHOT is dropped. */
+export const ACTIVITY_KINDS = ['entry_card', 'answer_card', 'topic_card', 'interactive_view', 'mcp_app'] as const
 export type ActivityKind = typeof ACTIVITY_KINDS[number]
 export const isActivityKind = (value: unknown): value is ActivityKind => typeof value === 'string' && (ACTIVITY_KINDS as readonly string[]).includes(value)
 /** Activities that open in the canvas next to the conversation. */

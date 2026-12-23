@@ -20,9 +20,10 @@ const cases: { name: string; events: AguiEvent[]; check: (s: RunState) => void }
   { name: 'TOOL_CALL_RESULT settles the step', events: [{ type: 'TOOL_CALL_START', toolCallId: 't1', toolCallName: 'web_search' }, { type: 'TOOL_CALL_END', toolCallId: 't1' }, { type: 'TOOL_CALL_RESULT', toolCallId: 't1', content: '{"hits":3}' }, { type: 'TOOL_CALL_START', toolCallId: 't2', toolCallName: 'fetch_url' }, { type: 'TOOL_CALL_RESULT', toolCallId: 't2', content: 'x', isError: true }],
     check: s => { assert.deepEqual(s.tools.map(t => t.status), ['done', 'error']); assert.equal(s.tools[0].result, '{"hits":3}'); assert.equal(runPhase(s), 'thinking') } },
   { name: 'a card tool call becomes its card once its arguments are complete; a repeat is one card', events: [
+    { type: 'TOOL_CALL_START', toolCallId: 'c0', toolCallName: 'show_entry_card' }, { type: 'TOOL_CALL_ARGS', toolCallId: 'c0', delta: JSON.stringify({ entryId: 'ent-1' }) }, { type: 'TOOL_CALL_END', toolCallId: 'c0' },
     { type: 'TOOL_CALL_START', toolCallId: 'c1', toolCallName: 'show_answer_card' }, { type: 'TOOL_CALL_ARGS', toolCallId: 'c1', delta: JSON.stringify({ qaId: QA }) }, { type: 'TOOL_CALL_END', toolCallId: 'c1' },
     { type: 'TOOL_CALL_START', toolCallId: 'c2', toolCallName: 'show_answer_card' }, { type: 'TOOL_CALL_ARGS', toolCallId: 'c2', delta: JSON.stringify({ qaId: QA }) }, { type: 'TOOL_CALL_END', toolCallId: 'c2' }],
-    check: s => { assert.deepEqual(s.activities.map(a => [a.kind, a.content]), [['answer_card', { qaId: QA }]]); assert.ok(s.tools.every(t => t.status === 'done')) } },
+    check: s => { assert.deepEqual(s.activities.map(a => [a.kind, a.content]), [['entry_card', { entryId: 'ent-1' }], ['answer_card', { qaId: QA }]]); assert.ok(s.tools.every(t => t.status === 'done')) } },
   { name: 'a card call with arguments that are not a public id draws nothing', events: [{ type: 'TOOL_CALL_START', toolCallId: 'c1', toolCallName: 'show_topic_card' }, { type: 'TOOL_CALL_ARGS', toolCallId: 'c1', delta: '{"topicId":"../admin"}' }, { type: 'TOOL_CALL_END', toolCallId: 'c1' }],
     check: s => assert.equal(s.activities.length, 0) },
   { name: 'ACTIVITY_SNAPSHOT upserts by id and keeps older versions; unknown kinds are dropped', events: [

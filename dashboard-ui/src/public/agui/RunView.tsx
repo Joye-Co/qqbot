@@ -5,13 +5,14 @@ import { CARD_ID, isCardName } from '../generative/card-tools.ts'
 import { openCanvas } from '../canvas'
 import { thinkingSeconds, type Activity, type RunParts, type ToolStep } from './reducer.ts'
 
+const EntryCard = lazy(() => import('../generative/EntryCard'))
 const AnswerCard = lazy(() => import('../generative/AnswerCard'))
 const TopicCard = lazy(() => import('../generative/TopicCard'))
 
 const TOOL_LABEL: Record<string, string> = {
   search_knowledge: '查知识库', search_entries: '查知识库', kb_search: '查知识库', search_public: '查公开讨论', read_entry: '读答案', read_qa: '读原始讨论',
   web_search: '联网搜索', fetch_url: '读网页', github_tree: '读 GitHub 文件列表', github_file: '读 GitHub 文件', github_repo: '读 GitHub 仓库',
-  render_interactive_view: '生成交互视图', show_answer_card: '调出答案卡', show_topic_card: '调出专题卡',
+  render_interactive_view: '生成交互视图', show_entry_card: '调出条目卡', show_answer_card: '调出答案卡', show_topic_card: '调出专题卡',
 }
 /** The reader's words for a tool. An unknown tool shows a neutral label, never its raw arguments. */
 export const toolLabel = (name: string) => TOOL_LABEL[name] ?? '调用工具'
@@ -97,9 +98,10 @@ export function ActivityCards({ activities }: { activities: readonly Activity[] 
   return (
     <div className="flex flex-col" aria-label="夹夹引用的内容">
       {activities.map(a => {
-        const raw = a.kind === 'answer_card' ? a.content.qaId : a.kind === 'topic_card' ? a.content.topicId : undefined
+        const raw = a.kind === 'entry_card' ? a.content.entryId : a.kind === 'answer_card' ? a.content.qaId : a.kind === 'topic_card' ? a.content.topicId : undefined
         // Only a public id reaches a card; the card reads the content itself, so the model cannot write what it shows.
         const id = typeof raw === 'string' && CARD_ID.test(raw) ? raw : undefined
+        if (a.kind === 'entry_card' && id) return <Suspense key={a.id} fallback={<ToolCardLoading label="条目卡片" />}><EntryCard entryId={id} /></Suspense>
         if (a.kind === 'answer_card' && id) return <Suspense key={a.id} fallback={<ToolCardLoading label="答案卡片" />}><AnswerCard qaId={id} /></Suspense>
         if (a.kind === 'topic_card' && id) return <Suspense key={a.id} fallback={<ToolCardLoading label="话题卡片" />}><TopicCard topicId={id} /></Suspense>
         if (a.kind === 'interactive_view' || a.kind === 'mcp_app') return <ArtifactPreviewCard key={a.id} activity={a} />
