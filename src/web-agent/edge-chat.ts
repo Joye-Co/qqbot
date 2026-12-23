@@ -9,7 +9,7 @@ import { createStreamFilter } from './edge-output.js';
 import { createCardSession, d1CardChecks, type CardCall, type CardSession } from './card-tools.js';
 import { bindGuidance } from './site-help.js';
 import { relativizeSiteLinks } from './site-links.js';
-import { formatHits, prepareRetrieval, recentCorpus, searchCorpus, sourceAppendix, visibleHits, type EdgeScope } from './edge-search.js';
+import { EMPTY_TOPICS, formatHits, formatPublicTopics, listPublicTopics, prepareRetrieval, recentCorpus, searchCorpus, sourceAppendix, visibleHits, type EdgeScope } from './edge-search.js';
 import { TOOL_LIMIT_RESULT } from './turn-budget.js';
 import { endsWithHandback, toolCallNames, type TurnLog, fullTurnSource } from './turn-log.js';
 import { DEFAULT_REPORT_TIME_ZONE } from '../report-calendar.js';
@@ -192,6 +192,7 @@ export async function edgeChat(viewer: EdgeViewer, rawMessage: unknown, emit: Ed
     retrieved += prepared.sources.length;
     cardSession?.allowEntries(entryIds(prepared.sources));
     cardSession?.allowAnswers(qaIds(prepared.sources));
+    cardSession?.allowTopics(prepared.sources.flatMap(s => (s.topicId ? [s.topicId] : [])));
     cardSession?.scanTopics(prepared.block);
     const grounded = [...prepared.sources];
     const search = async (query: string) => {
@@ -200,12 +201,21 @@ export async function edgeChat(viewer: EdgeViewer, rawMessage: unknown, emit: Ed
       retrieved += hits.entries.length + hits.qa.length;
       cardSession?.allowEntries(hits.entries.flatMap(h => (h.id ? [h.id] : [])));
       cardSession?.allowAnswers(hits.qa.flatMap(h => (h.id ? [h.id] : [])));
+      cardSession?.allowTopics([
+        ...hits.entries.flatMap(h => (h.topicId ? [h.topicId] : [])),
+        ...hits.qa.flatMap(h => (h.topicId ? [h.topicId] : [])),
+      ]);
       for (const source of groundedSources(query, found)) {
         if (!grounded.some(s => s.citeId === source.citeId)) grounded.push(source);
       }
       const text = hits.entries.length || hits.qa.length ? formatHits(hits) : EMPTY_SEARCH;
       cardSession?.scanTopics(text);
       return text;
+    };
+    const topics = async (keyword?: string) => {
+      const items = await listPublicTopics(deps.sql, scope);
+      cardSession?.allowTopics(items.map(t => t.id));
+      return formatPublicTopics(items, keyword);
     };
     // #1194: newest public Q&A, picked by topic. Picks join the citable sources so the answer carries their links.
     const recent = async (days: number) => {
@@ -233,7 +243,7 @@ export async function edgeChat(viewer: EdgeViewer, rawMessage: unknown, emit: Ed
     const result = await deps.ask({
       toolBudget: toolGate(),
       ...(cardSession ? { cards: cardSession } : {}),
-      question, context: promptContext, signal: stop, search: q => quiet(() => search(q), EMPTY_SEARCH), recent: d => quiet(() => recent(d), NO_RECENT),
+      question, context: promptContext, signal: stop, search: q => quiet(() => search(q), EMPTY_SEARCH), recent: d => quiet(() => recent(d), NO_RECENT), topics: kw => quiet(() => topics(kw), EMPTY_TOPICS),
       hooks: { onText: delta => stream.add(delta), onStatus: phase => emit.status?.(phase) },
     });
     if (result.trace) {

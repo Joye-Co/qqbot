@@ -14,7 +14,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qq-web-agent-plans-'));
 process.env.QQBOT_CONFIG_DIR = path.join(root, 'config');
 const { edgeChat } = await import('../src/web-agent/edge-chat.js');
 const { claimLock, quotaRemaining, releaseLock, takeQuota } = await import('../src/web-agent/edge-quota.js');
-const { contextCorpus, recentCorpus, searchCorpus } = await import('../src/web-agent/edge-search.js');
+const { contextCorpus, listPublicTopics, recentCorpus, searchCorpus } = await import('../src/web-agent/edge-search.js');
 const { deleteThreads, listWebThreads, markRead, pageEntry, pageQa, webTurns } = await import('../src/web-agent/edge-threads.js');
   const { qaIdByPrefix } = await import('../src/web-agent/card-tools.js');
   const { githubRepoStore } = await import('../src/web-agent/github-repo-cache.js');
@@ -70,6 +70,8 @@ test('edge web-agent queries use an index, and none of them is a LIKE', async ()
   await searchCorpus(sql, '夹夹检索测试标题', 'all');
   await searchCorpus(sql, '夹', 'featured');
   await contextCorpus(sql, [{ kind: 'entry', id: 'entry0001' }, { kind: 'qa', id: 'qa00000001' }], 'featured');
+  await listPublicTopics(sql, 'all');
+  await listPublicTopics(sql, 'featured');
   await recentCorpus(sql, '2026-09-25', 'featured');
   await recentCorpus(sql, '2026-09-25', 'all');
   await pageEntry(sql, 'entry0001', 'all');

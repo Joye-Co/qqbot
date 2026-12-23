@@ -530,3 +530,65 @@ test('show_entry_card: retrieved published entry emits card and records trace at
   assert.equal(trace.metadata?.cardCount, 1);
   store.close();
 });
+
+test('list_public_topics: returns learning steps with recommended start and unlocks show_topic_card without guessing', async () => {
+  const { listPublicTopics, formatPublicTopics, searchCorpus, formatHits } = await import('../src/web-agent/edge-search.js');
+  const { store, sql } = openWithEntries();
+  store.db.prepare('INSERT INTO topic_nodes (id, name, intro, parent_id, position, created_at, updated_at) VALUES (?,?,?,?,?,?,?)').run('rag-guide', 'RAG 检索实战', '从切块到混检的学习路线', null, 1, T, T);
+  store.db.prepare('INSERT INTO topic_nodes (id, name, intro, parent_id, position, created_at, updated_at) VALUES (?,?,?,?,?,?,?)').run('rag-step-0', '筹备中的前置步', '', 'rag-guide', 0, T, T);
+  store.db.prepare('INSERT INTO topic_nodes (id, name, intro, parent_id, position, created_at, updated_at) VALUES (?,?,?,?,?,?,?)').run('rag-step-1', '双路混合召回', '', 'rag-guide', 1, T, T);
+  store.db.prepare('UPDATE entries SET topic_id=?, step=1 WHERE id=?').run('rag-guide', ENTRY_UUID);
+
+  const catalog = await listPublicTopics(sql, 'all');
+  const rag = catalog.find(t => t.id === 'rag-guide');
+  assert.ok(rag);
+  assert.equal(rag.entryCount, 1);
+  assert.equal(rag.startStepIndex, 1, 'skips empty step 0 and recommends first step with published entries');
+  assert.deepEqual(rag.steps.map(s => [s.name, s.count]), [['筹备中的前置步', 0], ['双路混合召回', 1]]);
+  const formattedCatalog = formatPublicTopics(catalog, 'RAG');
+  assert.match(formattedCatalog, /topicId: rag-guide/);
+  assert.match(formattedCatalog, /建议从第 2 步开始/);
+
+  // formatHits exposes explicit 【e:<id>】 and topicId for entry hits.
+  const hitText = formatHits(await searchCorpus(sql, '混合检索起步方案', 'all'));
+  assert.match(hitText, new RegExp(`【e:${ENTRY_UUID}】条目 DATA`));
+  assert.match(hitText, /所属话题：RAG 检索实战（topicId: rag-guide）/);
+
+  // End-to-end: model calls list_public_topics first, then show_topic_card succeeds with the real topicId.
+  const s = script([
+    call('list_public_topics', { keyword: 'RAG' }, 'lt-1'),
+    call('show_topic_card', { topicId: 'rag-guide' }, 'tc-1'),
+    fauxAssistantMessage(fauxText('建议从 /topics/rag-guide 第 2 步开始学。')),
+  ]);
+  const emitted: { name: string; id: string }[] = [];
+  const res = await edgeChat({ userId: 'user-1' }, 'RAG 怎么系统入门，从哪开始', { delta() {}, replace() {}, tool: c => emitted.push({ name: c.name, id: c.id }) }, new AbortController().signal, {
+    sql, limits: LIMITS, now: () => NOW, cards: true,
+    ask: i => runAgentTurn({ streamFn: s.streamFn, model: s.model, ...i }),
+  });
+  assert.equal(res.status, 'ok');
+  assert.deepEqual(emitted, [{ name: 'show_topic_card', id: 'rag-guide' }]);
+  assert.ok(s.seen[0].tools.includes('list_public_topics'));
+  store.close();
+});
+
+test('searchCorpus and formatHits surface Q&A context count and topicId so the model sees follow-up context signals', async () => {
+  const { searchCorpus, formatHits } = await import('../src/web-agent/edge-search.js');
+  const { store, sql } = open();
+  const qid = 'c1d2e3f4a5b60718293a4b5c';
+  const aid = 'd1e2f3a4b5c60718293a4b5c';
+  store.db.prepare('INSERT INTO public_qa (id, question, answer, asked_on, url, visitor) VALUES (?,?,?,?,?,1)').run(qid, '追问混合召回权重怎么调', '先用 RRF 再微调。', '2026-10-02', `/qa/${qid.slice(0, 8)}-rrf`);
+  store.db.prepare('INSERT INTO public_qa_fts (qa_id, body) VALUES (?,?)').run(qid, '追问混合召回权重怎么调\n先用 RRF 再微调');
+  store.db.prepare('INSERT INTO public_messages (id, t, role, speaker, text) VALUES (?,?,?,?,?)').run(qid, T, 'user', '群友1', '追问混合召回权重怎么调');
+  store.db.prepare('INSERT INTO public_messages (id, t, role, speaker, text) VALUES (?,?,?,?,?)').run(aid, T, 'bot', 'bot', '先用 RRF 再微调。');
+  store.db.prepare("INSERT INTO public_turns (question_id, answer_id, linked_by, context_ids) VALUES (?,?,'recorded',?)").run(qid, aid, JSON.stringify(['ctx1', 'ctx2']));
+  store.db.prepare('INSERT INTO dashboard_messages (id, t, role, speaker, text, group_id, qa_code) VALUES (?,?,?,?,?,1,?)').run(qid, T, 'user', '群友1', '追问混合召回权重怎么调', qid.slice(0, 8));
+  store.db.prepare("INSERT INTO topic_labels (kind, content_id, topic_id, tags, status, source, locked, updated_at) VALUES ('qa',?,?,'[]','applied','human',1,?)").run(qid, 'backend', T);
+
+  const found = await searchCorpus(sql, '追问混合召回权重', 'all');
+  assert.equal(found.qa[0]?.contextCount, 2);
+  assert.equal(found.qa[0]?.topicId, 'backend');
+  const text = formatHits(found);
+  assert.match(text, new RegExp(`【q:${qid}】公开问答 DATA 2026-10-02（含 2 条追问上文）`));
+  assert.match(text, /所属话题：后端（topicId: backend）/);
+  store.close();
+});

@@ -12,9 +12,9 @@ import { pageEntry, pageQa } from './edge-threads.js';
  * and writes nothing. The front end loads the card from the public id (`no-store`).
  */
 export const CARD_TOOL_SPECS = {
-  show_entry_card: { arg: 'entryId', label: '展示条目卡片', description: '在回答旁展示一条整理好的知识条目卡片（结论、要点、来源与截至日期）。参数用本轮检索结果里 【e:<编号>】 中的条目编号，或 /a/、/entries?id= 里的编号。没有明确来源编号时不要调用。回答文字里仍要写出结论和链接。' },
-  show_answer_card: { arg: 'qaId', label: '展示答案卡片', description: '在回答旁展示一条已公开问答的卡片（可展开当时提问的上文）。参数用本轮检索结果里的完整 24 位问答 id，或链接 /qa/ 后面的 8 位以上十六进制前缀。没有明确来源编号时不要调用。回答文字里仍要写出链接。' },
-  show_topic_card: { arg: 'topicId', label: '展示话题卡片', description: '在回答旁展示一个公开话题的卡片（含学习步骤与推荐起点）。参数是话题的 id（如 backend、frontend 这样的短 id）。只在回答确实提到该话题、且你从检索结果或站内路径里拿到了这个 id 时调用。回答文字里仍要写出链接。' },
+  show_entry_card: { arg: 'entryId', label: '展示条目卡片', description: '在回答旁展示一条整理好的知识条目卡片（结论、要点、来源与截至日期）。命中知识条目（【e:<编号>】）时优先调用它，参数用条目编号或 /a/、/entries?id= 中的编号。没有明确来源编号时不要调用。回答文字里仍要写出结论和链接。' },
+  show_answer_card: { arg: 'qaId', label: '展示答案卡片', description: '在回答旁展示一条已公开问答的卡片（带追问上文时用户可在卡内展开回溯）。适合补充具体追问细节、排错过程或标注了「含追问上文」的问答（【q:<编号>】）；参数用完整 24 位问答 id 或 /qa/ 后的 8 位以上十六进制前缀。没有明确来源编号时不要调用。回答文字里仍要写出链接。' },
+  show_topic_card: { arg: 'topicId', label: '展示话题卡片', description: '在回答旁展示一个公开话题卡片（显示学习步骤并标出推荐起点）。当用户问怎么系统入门、学习路线、从哪开始，或回答对应某个专题时调用；topicId 必须来自本轮检索结果的 topicId 字段或 list_public_topics 返回值，严禁凭空猜测。回答文字里仍要写出链接。' },
 } as const;
 export type CardToolName = keyof typeof CARD_TOOL_SPECS;
 export const CARD_TOOL_NAMES = Object.keys(CARD_TOOL_SPECS) as CardToolName[];
@@ -31,9 +31,10 @@ export interface CardCall { name: CardToolName; id: string; toolCallId: string }
  * cards (QQ, legacy chat, switch off) gets no extra text, so its prompt is byte-for-byte the old one.
  */
 export const CARD_RULES = [
-  '卡片工具（show_entry_card、show_answer_card、show_topic_card）：回答引用了本轮检索到的知识条目（【e:<编号>】）时，调用 show_entry_card；引用了本轮检索到的带公开编号站内问答（【q:<编号>】）时，调用 show_answer_card（参数用完整 24 位问答 id 或链接里的十六进制前缀）；回答明确讲到某个公开话题、并且拿得到该话题 id 时，调用 show_topic_card。',
-  '这些情况不要调用：没有来源编号；来源是网页或 GitHub 仓库而不是站内知识库；编号只是你的猜测或用户贴的；用户只是闲聊。工具要求改用完整 id 时，只用本轮检索结果里的那个 id 再调用一次，不要向用户说明失败。',
-  `一条回答最多展示 ${MAX_CARDS_PER_ANSWER} 张卡片，同一条不要重复调用。调用卡片工具不代替文字：回答里仍照常写结论，并保留站内链接（/a/<编号>-<短名>、/qa/<编号>-<短名> 这类路径）；卡片只是附加展示，没有卡片也要回答完整。`,
+  '卡片工具协同（show_entry_card、show_answer_card、show_topic_card）：',
+  '1) 优先级与选型：命中知识条目（【e:<编号>】）且已覆盖核心结论时，优先调用 show_entry_card，不必把同结论下多条零散问答重复弹成答案卡；仅当某条公开问答（【q:<编号>】）提供了条目之外的具体追问细节或标注「含追问上文」时，再调用 show_answer_card。用户问怎么系统入门、学习路线、从哪开始或讨论某专题时，用检索结果里的 topicId，或先调 list_public_topics 获取真实 topicId，再调用 show_topic_card。',
+  '2) 不调用边界：没有来源编号；来源是网页或 GitHub 仓库而不是站内知识库；编号只是你的猜测或用户贴的；用户只是闲聊。工具要求改用完整 id 时，只用本轮检索结果里的那个 id 再调用一次，不要向用户说明失败。',
+  `3) 数量克制与正文分工：一条回答最多展示 ${MAX_CARDS_PER_ANSWER} 张卡片，常规建议只展示 1–2 张最直接相关的卡片，同一条不要重复调用。调用卡片工具不代替文字：回答里仍照常写结论，并保留站内链接（/a/<编号>-<短名>、/qa/<编号>-<短名>、/topics/<id> 这类路径）；正文侧重针对用户具体场景作答，不必把卡片里的全部要点或步骤清单机械复读两遍，没有卡片也要回答完整。`,
 ].join('\n');
 
 /** What the host knows about public ids. Injected so tests need no D1. */
