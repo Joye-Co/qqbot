@@ -40,7 +40,7 @@ function open() {
 }
 const env = (db: DatabaseSync) => ({ DB: fakeD1(db), ALLOWED_HOSTS: HOST, ACCOUNT_SECRET: SECRET, WEB_AGENT_AT_EDGE: '1' });
 function session(db: DatabaseSync, userId: string, token: string) {
-  db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(crypto.createHash('sha256').update(token).digest('hex'), userId, T, '2026-12-15T00:00:00.000Z', T);
+  db.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(crypto.createHash('sha256').update(token).digest('hex'), userId, T, '2099-01-01T00:00:00.000Z', T);
   return `${USER_COOKIE}=${token}`;
 }
 const post = (db: DatabaseSync, body: unknown, headers: Record<string, string> = {}) => handleWebAgent(new Request(`https://${HOST}/api/agent/feedback`, {

@@ -94,7 +94,7 @@ function setup() {
   const hash = (t: string) => crypto.createHash('sha256').update(t).digest('hex');
   for (const [id, mail, token] of [['uA', 'a@example.org', TOKEN_A], ['uB', 'b@example.org', 'b'.repeat(43)]]) {
     raw.prepare("INSERT INTO users(id, email, created_at, status) VALUES (?,?,?,'active')").run(id, mail, T);
-    raw.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(hash(token), id, T, '2026-12-15T00:00:00.000Z', T);
+    raw.prepare('INSERT INTO user_sessions VALUES (?,?,?,?,?)').run(hash(token), id, T, '2099-01-01T00:00:00.000Z', T);
   }
   for (const [user, qq] of [['uA', A], ['uB', B]] as const) {
     raw.prepare("INSERT INTO qq_bindings(user_id,qq_id,status,bound_at) VALUES (?,?,'bound',?)").run(user, qq, T);

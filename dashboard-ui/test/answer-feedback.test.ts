@@ -264,12 +264,12 @@ describe('answer feedback toggle', { concurrency: 1 }, () => {
     assert.ok(failed)
     // #1232: only this toast goes to the panel's own toaster, which sits above the composer; other pages' toasts stay on the global one.
     assert.equal((failed as { toasterId?: string }).toasterId, 'agent-feedback')
-    const section = root.ownerDocument.querySelector('aside[aria-label="问夹夹"] section[aria-label^="Notifications"]')
+    const section = root.ownerDocument.querySelector('section[aria-label="问夹夹"] section[aria-label^="Notifications"]')
     assert.ok(section, 'the panel mounts its own toaster')
-    assert.match(root.querySelector('aside')?.innerHTML ?? '', /--offset-bottom:\s*calc\(var\(--agent-composer-h/)
-    // #1236: the toast is never wider than the panel minus 16px each side, and the shared theme vars survive the style merge.
+    assert.match(root.querySelector('section[aria-label="问夹夹"]')?.innerHTML ?? '', /--offset-bottom:\s*calc\(var\(--agent-composer-h/)
+    // #1236: the toast is never wider than the screen minus 16px each side, and the shared theme vars survive the style merge.
     const list = section.querySelector('ol') as HTMLElement
-    assert.equal(list.style.getPropertyValue('--width'), 'min(356px, calc(var(--agent-w) - 32px))')
+    assert.equal(list.style.getPropertyValue('--width'), 'min(356px, calc(100vw - 32px))')
     assert.equal(list.style.getPropertyValue('--normal-bg'), 'var(--popover)')
     assert.equal(pressed(button(root, '有用')), 'false', 'the like is cleared')
     assert.equal(root.textContent?.includes('谢谢反馈'), false)

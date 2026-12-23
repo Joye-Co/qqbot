@@ -1,7 +1,7 @@
 /** 「让夹夹回答」 under the /search results (#731): what is sent, when it starts, and what is reported. */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { streamChat } from '../src/public/agent.ts'
+import { runAgent } from '../src/public/agui/transport.ts'
 import { askEvent, answerEvent, runQuestionTracking, type AnalyticsEvent } from '../src/public/analytics.ts'
 import { claimAutoAsk, searchAskHref, searchAskMode, searchAskSources, SEARCH_ASK_SOURCES } from '../src/public/search-ask.ts'
 
@@ -41,15 +41,15 @@ test('the answer starts by itself once per query in a tab', () => {
 })
 
 test('the request carries `sources`, an empty list too; without it nothing is added', async () => {
-  const bodies: unknown[] = []
+  const props: unknown[] = []
   const impl = (async (_url: string, init: RequestInit) => {
-    bodies.push(JSON.parse(String(init.body)))
-    return new Response('event: done\ndata: {"text":"答","remaining":1,"cited":[]}\n\n', { headers: { 'content-type': 'text/event-stream' } })
+    props.push(JSON.parse(String(init.body)).forwardedProps)
+    return new Response('data: {"type":"RUN_FINISHED","result":{"remaining":1}}\n\n', { headers: { 'content-type': 'text/event-stream' } })
   }) as unknown as typeof fetch
-  await streamChat('灰度发布', { sources: [{ kind: 'entry', id: 'e1' }] }, new AbortController().signal, () => {}, impl)
-  await streamChat('灰度发布', { sources: [] }, new AbortController().signal, () => {}, impl)
-  await streamChat('灰度发布', {}, new AbortController().signal, () => {}, impl)
-  assert.deepEqual(bodies, [{ message: '灰度发布', sources: [{ kind: 'entry', id: 'e1' }] }, { message: '灰度发布', sources: [] }, { message: '灰度发布' }])
+  await runAgent('灰度发布', { sources: [{ kind: 'entry', id: 'e1' }] }, new AbortController().signal, () => {}, { fetchImpl: impl })
+  await runAgent('灰度发布', { sources: [] }, new AbortController().signal, () => {}, { fetchImpl: impl })
+  await runAgent('灰度发布', {}, new AbortController().signal, () => {}, { fetchImpl: impl })
+  assert.deepEqual(props, [{ sources: [{ kind: 'entry', id: 'e1' }] }, { sources: [] }, {}])
 })
 
 test('提问 and 问夹夹回答成功 from search carry from and context_count; others do not', async () => {

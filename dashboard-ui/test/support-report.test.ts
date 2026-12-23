@@ -235,15 +235,4 @@ describe('error notice and icon button (#709)', { concurrency: false }, () => {
     assert.ok(alert.compareDocumentPosition(send) & win.Node.DOCUMENT_POSITION_FOLLOWING, 'alert precedes the send button')
     await view.unmount()
   })
-
-  test('the header 问夹夹 button has an accessible name', async () => {
-    const { AgentToggle } = await vite.ssrLoadModule('/src/public/AgentPanel.tsx') as { AgentToggle: (props: { agent: unknown; wide?: boolean }) => unknown }
-    const host = document.createElement('div')
-    document.body.appendChild(host)
-    const root = createRoot(host)
-    const agent = { shown: true, open: false, setOpen() {}, isAdmin: false }
-    await act(async () => { root.render(createElement(AgentToggle, { agent })) })
-    assert.equal(host.querySelector('button')?.getAttribute('aria-label'), '问夹夹')
-    await act(async () => { root.unmount() }); host.remove()
-  })
 })

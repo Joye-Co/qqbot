@@ -115,6 +115,22 @@ export async function createConnectorServer(config: ConnectorServerConfig) {
     },
   });
 
+  const remotePerkClaim = async (qqId: number, text: string) => {
+    const key = getConnectorKey();
+    if (!key) throw new Error('connector key missing');
+    const res = await internalHttpFetch(`${appBase}/internal/perk-claim`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({ qqId, text }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) throw new Error(`perk claim HTTP ${res.status}`);
+    return res.json() as Promise<{ status?: string; reply?: string | null; matchedGroup?: number; groups?: number[] }>;
+  };
+
   // Note: bindingState(env) in connector/lib/private-bind.js checks `typeof env?.DB?.prepare === "function"`.
   // Provide a marker stub for readiness check; actual queries run over /internal/bind inside qqbot-app.
   const dbReadyMarker = { prepare: () => { throw new Error('direct DB disabled in connector'); } };
@@ -133,7 +149,7 @@ export async function createConnectorServer(config: ConnectorServerConfig) {
     DB: dbReadyMarker,
   };
 
-  const router = new Router(doCtx, runtimeEnv, { binder: remoteBinder });
+  const router = new Router(doCtx, runtimeEnv, { binder: remoteBinder, perkClaim: remotePerkClaim });
   runtimeEnv.ROUTER = {
     idFromName: () => 'main',
     get: () => ({

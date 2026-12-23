@@ -59,9 +59,15 @@ const { setUsageAdmin } = await vite.ssrLoadModule('/src/public/is-admin.ts') as
 const { LOGIN_CTA_SOURCES } = await vite.ssrLoadModule('/src/public/analytics.ts') as {
   LOGIN_CTA_SOURCES: readonly string[]
 }
-const { SiteHeader } = await vite.ssrLoadModule('/src/components/site/SiteHeader.tsx') as {
-  SiteHeader: (props: { viewer: string; links: { label: string; href: string }[]; showAction?: boolean; actionHref?: string; searchHref: null }) => unknown
-}
+// The sidebar is the one place for 登录 on every width (the phone drawer is the same sidebar).
+type SidebarProps = { viewer: string; links?: { label: string; href: string }[]; showAction?: boolean; actionHref?: string; searchHref?: null }
+const { AppSidebar } = await vite.ssrLoadModule('/src/public/AppSidebar.tsx') as { AppSidebar: (props: Record<string, unknown>) => unknown }
+const sidebarAgent = { reset() {}, isAdmin: false, activity: 0, threadId: null }
+const Sidebar = (p: SidebarProps) => createElement(AppSidebar, {
+  links: p.links ?? [{ label: '知识库', href: '/entries' }], agent: sidebarAgent, signedIn: false, isAdmin: false, mcp: false, onSearch() {},
+  user: p.viewer === 'visitor' ? undefined : { name: 'r***@example.org', initial: 'R', note: '邮箱账号' },
+  loginHref: p.actionHref ?? '/login', showLogin: p.viewer === 'visitor' && p.showAction !== false,
+})
 const { AgentPanel } = await vite.ssrLoadModule('/src/public/AgentPanel.tsx') as {
   AgentPanel: (props: { agent: Record<string, unknown>; signedIn: boolean; loginHref: string }) => unknown
 }
@@ -165,8 +171,8 @@ describe('header and quota login clicks', { concurrency: 1 }, () => {
     assert.equal(source.match(/source="quota_exhausted"/g)?.length, 1)
   })
 
-  test('a plain click on the top-bar 登录 reports header before the address changes', async () => {
-    const page = createElement(SiteHeader, {
+  test('a plain click on the sidebar 登录 reports header before the address changes', async () => {
+    const page = Sidebar({
       viewer: 'visitor',
       links: [{ label: '精华', href: '/knowledge' }],
       showAction: true,
@@ -195,34 +201,16 @@ describe('header and quota login clicks', { concurrency: 1 }, () => {
     }
   })
 
-  test('the phone bar 登录 reports header before navigation, and the drawer has no login of its own', async () => {
-    const page = createElement(SiteHeader, {
-      viewer: 'visitor',
-      links: [{ label: '精华', href: '/knowledge' }, { label: '关于', href: '/about' }],
-      showAction: true,
-      actionHref: poisoned,
-      searchHref: null,
-    })
+  test('the phone bar has no 登录 of its own; the closed drawer adds none, the sidebar has one', async () => {
+    const page = Sidebar({ viewer: 'visitor', showAction: true, actionHref: poisoned })
     const view = await mount(page)
-    const watch = trackNavigation()
     try {
-      const menu = document.querySelector('[aria-label="打开菜单"]')
-      assert.ok(menu)
+      assert.ok(document.querySelector('[aria-label="打开侧边栏"]'))
       const logins = [...document.querySelectorAll('a')].filter(node => node.textContent === '登录')
       assert.equal(logins.length, 1)
-      const link = logins[0] as HTMLAnchorElement
-      assert.equal(link.closest('header') !== null, true)
-      assert.equal(link.closest('[data-slot="sheet-content"]'), null)
-      assert.equal(link.getAttribute('data-login-cta'), 'header')
-      await act(async () => { link.click() })
-      assert.deepEqual(watch.order, ['report', 'navigate'])
-      assert.equal(location.pathname + location.search, poisoned)
-      assert.deepEqual(seen, [
-        { name: 'login_cta_click', data: { source: 'header', is_admin: false } },
-      ])
-      assertNoIdentity(seen, 'header')
+      assert.equal(logins[0].closest('header'), null)
+      assert.equal(logins[0].getAttribute('data-login-cta'), 'header')
     } finally {
-      watch.restore()
       await view.unmount()
     }
   })
@@ -335,7 +323,7 @@ describe('header and quota login clicks', { concurrency: 1 }, () => {
     }
   })
 
-  test('a modified click on the top bar reports header and leaves navigation to the browser', async () => {
+  test('a modified click on the sidebar 登录 reports header and leaves navigation to the browser', async () => {
     const origPush = history.pushState.bind(history)
     let pushed = 0
     history.pushState = (state, title, url) => { pushed++; return origPush(state, title, url as string) }
@@ -343,7 +331,7 @@ describe('header and quota login clicks', { concurrency: 1 }, () => {
     const mark = (event: Event) => { prevented = event.defaultPrevented }
     document.addEventListener('click', interceptLoginCta, true)
     document.addEventListener('click', mark)
-    const page = createElement(SiteHeader, {
+    const page = Sidebar({
       viewer: 'visitor',
       links: [{ label: '精华', href: '/knowledge' }],
       showAction: true,
@@ -371,8 +359,8 @@ describe('header and quota login clicks', { concurrency: 1 }, () => {
     }
   })
 
-  test('the signed-in top bar has no 登录 and no /ask link; 问夹夹 is the AgentToggle (#900)', async () => {
-    const page = createElement(SiteHeader, {
+  test('the signed-in sidebar has no 登录 and no /ask link', async () => {
+    const page = Sidebar({
       viewer: 'email',
       links: [{ label: '精华', href: '/knowledge' }],
       showAction: true,

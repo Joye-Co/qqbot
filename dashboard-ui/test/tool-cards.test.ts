@@ -8,7 +8,8 @@ import { Window } from 'happy-dom'
 import type { ViteDevServer } from 'vite'
 import { createTestServer } from './vite-test-server.ts'
 import { CARD_ID, MAX_CARDS, parseCardArgs, SHOW_ANSWER_CARD, SHOW_TOPIC_CARD } from '../src/public/generative/card-tools.ts'
-import { applyToolEvent, cardSlots, type ToolCall, type ToolEvent } from '../src/public/generative/tool-calls.ts'
+import { initialRun, reduceAguiEvent, type Activity } from '../src/public/agui/reducer.ts'
+import type { AguiEvent } from '../src/public/agui/events.ts'
 
 const win = new Window({ url: 'http://127.0.0.1:4319/' })
 const install = (key: string, value: unknown) => { Object.defineProperty(globalThis, key, { value, configurable: true, writable: true }) }
@@ -56,7 +57,7 @@ const { act, createElement } = await import('react')
 const { createRoot } = await import('react-dom/client')
 const answer = await vite.ssrLoadModule('/src/public/generative/answer-card.ts') as typeof import('../src/public/generative/answer-card.ts')
 const topic = await vite.ssrLoadModule('/src/public/generative/topic-card.ts') as typeof import('../src/public/generative/topic-card.ts')
-const ToolCallCards = (await vite.ssrLoadModule('/src/public/generative/ToolCallCards.tsx')).default as typeof import('../src/public/generative/ToolCallCards.tsx').default
+const { ActivityCards } = await vite.ssrLoadModule('/src/public/agui/RunView.tsx') as typeof import('../src/public/agui/RunView.tsx')
 const state = await vite.ssrLoadModule('/src/resource-state.ts') as typeof import('../src/resource-state.ts')
 
 async function flush(done: () => boolean = () => true) {
@@ -72,8 +73,10 @@ async function render(node: unknown, done?: () => boolean) {
   await flush(done)
   return async () => { await act(async () => { root.unmount() }); host.remove() }
 }
-const call = (id: string, name: string, args: unknown): ToolCall => ({ id, name, args: typeof args === 'string' ? args : JSON.stringify(args), done: true })
-const cards = (...calls: ToolCall[]) => createElement(ToolCallCards, { calls })
+/** The cards a list of finished card calls draws, through the same reducer as a live answer. */
+const activities = (events: AguiEvent[]): Activity[] => events.reduce((s, e) => reduceAguiEvent(s, e), initialRun()).activities
+const call = (id: string, name: string, args: unknown): AguiEvent[] => [{ type: 'TOOL_CALL_START', toolCallId: id, toolCallName: name }, { type: 'TOOL_CALL_ARGS', toolCallId: id, delta: typeof args === 'string' ? args : JSON.stringify(args) }, { type: 'TOOL_CALL_END', toolCallId: id }]
+const cards = (...calls: AguiEvent[][]) => createElement(ActivityCards, { activities: activities(calls.flat()) })
 const has = (selector: string) => () => document.querySelector(selector) !== null
 const text = () => document.body.textContent ?? ''
 const reset = () => { conversations = [qa()]; topics = [TOPIC]; entries = [entry('e1'), entry('e2'), entry('e3')]; mode = 'ok' }
@@ -98,39 +101,19 @@ describe('tool contract (same as src/web-agent/card-tools.ts)', () => {
 })
 
 describe('tool call events', () => {
-  const stream = (id: string, name: string, args: string[]): ToolEvent[] => [
-    { type: 'TOOL_CALL_START', toolCallId: id, toolCallName: name },
-    ...args.map(delta => ({ type: 'TOOL_CALL_ARGS', toolCallId: id, delta })),
-    { type: 'TOOL_CALL_END', toolCallId: id },
-  ]
-  const fold = (events: ToolEvent[]) => events.reduce<ToolCall[]>((calls, e) => applyToolEvent(calls, e), [])
-  test('arguments are joined from the deltas; a call counts only after its END', () => {
-    const events = stream('t1', SHOW_ANSWER_CARD, ['{"qaId":"', QA, '"}'])
-    assert.deepEqual(cardSlots(fold(events.slice(0, -1))), [])
-    assert.deepEqual(cardSlots(fold(events)), [{ key: `${SHOW_ANSWER_CARD}:${QA}`, name: SHOW_ANSWER_CARD, args: { qaId: QA } }])
+  const keys = (events: AguiEvent[]) => activities(events).map(a => a.id)
+  test('arguments are joined from the deltas; a card counts only after its END', () => {
+    const events: AguiEvent[] = [{ type: 'TOOL_CALL_START', toolCallId: 't1', toolCallName: SHOW_ANSWER_CARD }, ...['{"qaId":"', QA, '"}'].map(delta => ({ type: 'TOOL_CALL_ARGS', toolCallId: 't1', delta })), { type: 'TOOL_CALL_END', toolCallId: 't1' }]
+    assert.deepEqual(keys(events.slice(0, -1)), [])
+    assert.deepEqual(activities(events).map(a => [a.kind, a.content]), [['answer_card', { qaId: QA }]])
   })
   test('unknown tools, bad arguments and repeats draw nothing; at most five cards; the order is the call order', () => {
-    const calls = fold([
-      ...stream('a', 'rm_rf', ['{}']),
-      ...stream('b', SHOW_ANSWER_CARD, ['{"id":"x"}']),
-      ...stream('c', 'constructor', ['{"qaId":"x"}']),
-      ...stream('d', SHOW_TOPIC_CARD, ['{"topicId":"rag"}']),
-      ...stream('e', SHOW_TOPIC_CARD, ['{"topicId":"rag"}']),
-      ...['q1', 'q2', 'q3', 'q4', 'q5', 'q6'].flatMap(id => stream(id, SHOW_ANSWER_CARD, [`{"qaId":"${id}"}`])),
-    ])
-    assert.deepEqual(cardSlots(calls).map(s => s.key), [`${SHOW_TOPIC_CARD}:rag`, ...['q1', 'q2', 'q3', 'q4'].map(id => `${SHOW_ANSWER_CARD}:${id}`)])
-  })
-  test('a duplicate START, events without an id and oversized arguments are ignored', () => {
-    let calls = applyToolEvent([], { type: 'TOOL_CALL_START', toolCallId: 'x', toolCallName: SHOW_ANSWER_CARD })
-    calls = applyToolEvent(calls, { type: 'TOOL_CALL_START', toolCallId: 'x', toolCallName: 'other' })
-    calls = applyToolEvent(calls, { type: 'TOOL_CALL_ARGS', delta: 'nope' })
-    calls = applyToolEvent(calls, { type: 'TOOL_CALL_ARGS', toolCallId: 'x', delta: 'a'.repeat(5000) })
-    assert.equal(calls.length, 1)
-    assert.equal(calls[0].name, SHOW_ANSWER_CARD)
-    assert.equal(calls[0].args.length, 2000)
-    let many: ToolCall[] = []
-    for (let i = 0; i < 50; i++) many = applyToolEvent(many, { type: 'TOOL_CALL_START', toolCallId: `c${i}`, toolCallName: 'x' })
-    assert.equal(many.length, 20)
+    const events = [
+      ...call('a', 'rm_rf', {}), ...call('b', SHOW_ANSWER_CARD, { id: 'x' }), ...call('c', 'constructor', { qaId: 'x' }),
+      ...call('d', SHOW_TOPIC_CARD, { topicId: 'rag' }), ...call('e', SHOW_TOPIC_CARD, { topicId: 'rag' }),
+      ...['q1', 'q2', 'q3', 'q4', 'q5', 'q6'].flatMap(id => call(id, SHOW_ANSWER_CARD, { qaId: id })),
+    ]
+    assert.deepEqual(keys(events), [`${SHOW_TOPIC_CARD}:rag`, ...['q1', 'q2', 'q3', 'q4'].map(id => `${SHOW_ANSWER_CARD}:${id}`)])
   })
 })
 
@@ -216,7 +199,7 @@ describe('cards in the page', { concurrency: 1 }, () => {
   })
   test('a fake AG-UI stream: both cards appear, in order, after their END; bad calls draw nothing', async () => {
     reset()
-    const events: ToolEvent[] = [
+    const events: AguiEvent[] = [
       { type: 'TOOL_CALL_START', toolCallId: 'x', toolCallName: 'show_answer_card' },
       { type: 'TOOL_CALL_ARGS', toolCallId: 'x', delta: `{"qaId":"${QA}"}` },
       { type: 'TOOL_CALL_END', toolCallId: 'x' },
@@ -227,23 +210,19 @@ describe('cards in the page', { concurrency: 1 }, () => {
       { type: 'TOOL_CALL_ARGS', toolCallId: 'z', delta: '{"qaId":"../etc"}' },
       { type: 'TOOL_CALL_END', toolCallId: 'z' },
     ]
-    const calls = events.reduce<ToolCall[]>((c, e) => applyToolEvent(c, e), [])
-    const unmount = await render(createElement(ToolCallCards, { calls }), () => document.querySelectorAll('a').length >= 5)
+    const unmount = await render(createElement(ActivityCards, { activities: activities(events) }), () => document.querySelectorAll('a').length >= 5)
     const groups = [...document.querySelectorAll('[role="group"]')].map(g => g.getAttribute('aria-label'))
     assert.deepEqual(groups.map(l => l?.split('：')[0]), ['答案', '话题'])
     await unmount()
-    const none = await render(createElement(ToolCallCards, { calls: [] }))
+    const none = await render(createElement(ActivityCards, { activities: [] }))
     assert.equal(document.body.textContent, ''); await none()
   })
 })
 
 describe('first screen', () => {
-  test('the panel loads the cards lazily, and each card is its own chunk', () => {
-    const panel = fs.readFileSync(path.join(import.meta.dirname, '../src/public/AgentPanel.tsx'), 'utf8')
-    assert.match(panel, /lazy\(\(\) => import\('\.\/generative\/ToolCallCards'\)\)/)
-    assert.doesNotMatch(panel, /^import .*generative\//m)
-    const registry = fs.readFileSync(path.join(import.meta.dirname, '../src/public/generative/ToolCallCards.tsx'), 'utf8')
-    assert.match(registry, /lazy\(\(\) => import\('\.\/AnswerCard'\)\)/)
-    assert.match(registry, /lazy\(\(\) => import\('\.\/TopicCard'\)\)/)
+  test('each card is its own lazy chunk', () => {
+    const view = fs.readFileSync(path.join(import.meta.dirname, '../src/public/agui/RunView.tsx'), 'utf8')
+    assert.match(view, /lazy\(\(\) => import\('\.\.\/generative\/AnswerCard'\)\)/)
+    assert.match(view, /lazy\(\(\) => import\('\.\.\/generative\/TopicCard'\)\)/)
   })
 })

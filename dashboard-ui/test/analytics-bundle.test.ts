@@ -90,8 +90,8 @@ test('the production bundle sends is_admin, provider and category', { timeout: 6
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
     if (url.pathname === '/api/auth/me') return json(ME)
     if (url.pathname === '/api/agent/quota') return json({ tier: 'account', limit: 20, remaining: 19 })
-    if (url.pathname === '/api/agent/chat') {
-      const body = 'event: done\ndata: {"text":"答完了","remaining":18,"threadId":"thread-1","turnId":"turn-9","retrieved":1,"provider":"deepseek-official"}\n\n'
+    if (url.pathname === '/api/agent/run') {
+      const body = 'data: {"type": "TEXT_MESSAGE_CONTENT", "delta": "答完了"}\n\ndata: {"type": "RUN_FINISHED", "result": {"jiajiaThreadId": "thread-1", "remaining": 18, "turnId": "turn-9", "retrieved": 1, "provider": "deepseek-official"}}\n\n'
       return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
     }
     if (url.pathname === '/api/public/entries') return json(page([ENTRY]))
@@ -116,11 +116,33 @@ test('the production bundle sends is_admin, provider and category', { timeout: 6
     }
     await waitFor(() => logs.some(event => event.name === '滚动深度' && event.data.category === '方法'))
 
-    // #545: the panel starts closed, so the chat box is not in the page until the corner button opens it.
-    await waitFor(() => !!win.document.querySelector('button[aria-label="打开问夹夹"]'))
-    const launcher = win.document.querySelector<HTMLButtonElement>('button[aria-label="打开问夹夹"]')
-    assert.ok(launcher, '问夹夹 starts closed, and the corner button is how it opens')
-    launcher.click()
+    // Dwell is read on the detail page itself, before 「带这篇问夹夹」 moves to the workspace.
+    // 页面停留 is dropped under one second of Date.now(). A 1100ms wall wait sits
+    // inside runner timer noise, and a hidden document never starts the clock.
+    // Step Date.now. A visible visibilitychange starts a paused clock; the
+    // refresh it wakes is unref'd above so it cannot hold the process.
+    const realNow = Date.now
+    let extra = 0
+    Date.now = () => realNow() + extra
+    Object.defineProperty(win.document, 'visibilityState', { configurable: true, get: () => 'visible' })
+    try {
+      extra = 5_000
+      win.document.dispatchEvent(new win.Event('visibilitychange'))
+      extra = 10_000
+      win.dispatchEvent(new win.Event('pagehide'))
+    } finally {
+      Date.now = realNow
+      delete win.document.visibilityState
+    }
+    const dwell = logs.find(event => event.name === '页面停留' && event.data.path === '/entries?id=e1')
+    assert.ok(dwell, 'leaving the detail page reports 页面停留')
+    assert.equal(dwell.data.is_admin, true, JSON.stringify(dwell.data))
+    assert.equal(dwell.data.category, '方法', JSON.stringify(dwell.data))
+    // 「带这篇问夹夹」 carries the answer into the workspace, where the box is.
+    const carry = () => [...win.document.querySelectorAll('button')].find(b => b.textContent === '带这篇问夹夹') as HTMLButtonElement | undefined
+    await waitFor(() => !!carry())
+    assert.ok(carry(), 'the answer page offers 带这篇问夹夹')
+    carry()!.click()
     await waitFor(() => !!win.document.querySelector('textarea'))
     const box = win.document.querySelector('textarea')
     assert.ok(box, 'the chat box rendered from the built bundle')
@@ -145,27 +167,6 @@ test('the production bundle sends is_admin, provider and category', { timeout: 6
     assert.equal(answer?.data.is_admin, true, JSON.stringify(answer?.data))
     assert.equal(answer?.data.provider, 'deepseek-official', JSON.stringify(answer?.data))
 
-    // 页面停留 is dropped under one second of Date.now(). A 1100ms wall wait sits
-    // inside runner timer noise, and a hidden document never starts the clock.
-    // Step Date.now. A visible visibilitychange starts a paused clock; the
-    // refresh it wakes is unref'd above so it cannot hold the process.
-    const realNow = Date.now
-    let extra = 0
-    Date.now = () => realNow() + extra
-    Object.defineProperty(win.document, 'visibilityState', { configurable: true, get: () => 'visible' })
-    try {
-      extra = 5_000
-      win.document.dispatchEvent(new win.Event('visibilitychange'))
-      extra = 10_000
-      win.dispatchEvent(new win.Event('pagehide'))
-    } finally {
-      Date.now = realNow
-      delete win.document.visibilityState
-    }
-    const dwell = logs.find(event => event.name === '页面停留' && event.data.path === '/entries?id=e1')
-    assert.ok(dwell, 'leaving the detail page reports 页面停留')
-    assert.equal(dwell.data.is_admin, true, JSON.stringify(dwell.data))
-    assert.equal(dwell.data.category, '方法', JSON.stringify(dwell.data))
   } finally {
     console.info = orig
     for (const id of timers) nativeClearTimeout(id as ReturnType<typeof setTimeout>)

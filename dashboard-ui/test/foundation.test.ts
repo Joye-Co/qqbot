@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { MOODS, mascotUrls, pickMascot } from '../src/mascot.ts'
-import { footerLinks, headerAction, navFor } from '../src/site-nav.ts'
+import { footerLinks, navFor } from '../src/site-nav.ts'
 import { stripWoffFallback } from '../font-woff2-only.ts'
 import { ENTRY_TYPE_ORDER, STATE_PRESETS, chipClass } from '../src/site-presets.ts'
 
@@ -37,13 +37,9 @@ test('entry chips: every entry type has its own tint and unknown types fall back
   assert.equal(chipClass('未知类型'), 'bg-muted')
 })
 
-test('header: visitors get 登录; a signed-in reader has no header action (问夹夹 is the AgentToggle, #900)', () => {
-  assert.deepEqual(navFor('visitor').map(l => l.label), ['答案', '社区讨论', '话题', '面经', '更新', '关于'])
-  assert.deepEqual(navFor('email').map(l => l.label), ['工作台', '答案', '社区讨论', '话题', '面经', '更新'])
-  assert.deepEqual(navFor('email'), navFor('member'))
-  assert.deepEqual(headerAction('visitor'), { label: '登录', href: '/login' })
-  assert.equal(headerAction('email'), null)
-  assert.equal(headerAction('member'), null)
+test('sidebar: three main destinations; 接入 MCP only where /mcp is on', () => {
+  assert.deepEqual(navFor().map(l => l.label), ['工作台', '知识库', '关于'])
+  assert.deepEqual(navFor(true).map(l => l.label), ['工作台', '知识库', '接入 MCP'])
 })
 
 test('footer: the 管理 link is only for an admin', () => {

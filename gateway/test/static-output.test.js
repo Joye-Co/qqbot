@@ -28,7 +28,7 @@ test('static output rejects source, data, maps, unhashed assets and symlinks', (
     assert.throws(() => collectStaticOutput(root));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
-const WORKER_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+const WORKER_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 function assertNoNewWildcard(csp) {
   assert.equal(typeof csp, 'string');
   assert.doesNotMatch(csp, /\*/);

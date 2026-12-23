@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import type { DatabaseSync } from 'node:sqlite';
 import { cliFlag, loadEnvFile } from './env.js';
 import { nodeD1, d1Sql } from '../db/sql.js';
+import { getKv } from '../db/kv-state.js';
 import { openNodeSqlite, applyMigrations } from './sqlite.js';
 import { FsR2Bucket } from './fs-r2.js';
 import { createFsAssetsBinding } from './assets.js';
@@ -32,6 +33,14 @@ import { MEMBER_REFRESH } from '../../scheduler/lib/catalog.js';
 import { handleFetch as handleSchedulerFetch, handleScheduled as handleSchedulerScheduled } from '../../scheduler/lib/schedule.js';
 import { authorized as connectorAuthorized, validKeys as connectorValidKeys } from '../../connector/lib/http-auth.js';
 import { cloudBinder } from '../../connector/worker/bind.js';
+import {
+  PERK_KV_KEY,
+  PERK_KV_NAMESPACE,
+  exactPassphraseMatch,
+  formatPerkReply,
+  parseGroupList,
+  parsePerkConfig,
+} from '../../connector/lib/perk-passphrase.js';
 
 export interface AppServerConfig {
   host?: string;
@@ -225,6 +234,60 @@ export async function createAppServer(config: AppServerConfig) {
         headers: { 'content-type': 'application/json' },
         body,
       }));
+    }
+
+    if (pathname === '/internal/perk-claim' && request.method === 'POST') {
+      let payload: { qqId?: unknown; text?: unknown };
+      try { payload = await request.json() as { qqId?: unknown; text?: unknown }; } catch {
+        return new Response(null, { status: 400 });
+      }
+      const qqId = Number(payload?.qqId);
+      const text = typeof payload?.text === 'string' ? payload.text : '';
+      if (!Number.isSafeInteger(qqId) || qqId <= 0 || !text) {
+        return Response.json({ status: 'miss' });
+      }
+      const raw = await getKv(sqlDb, PERK_KV_NAMESPACE, PERK_KV_KEY);
+      const cfg = parsePerkConfig(raw);
+      if (!cfg) return Response.json({ status: 'inactive' });
+      if (!exactPassphraseMatch(text, cfg.passphrase)) return Response.json({ status: 'miss' });
+
+      const targetGroups = cfg.groups.length
+        ? cfg.groups
+        : parseGroupList(runtimeEnv.PUBLIC_GROUPS).length
+          ? parseGroupList(runtimeEnv.PUBLIC_GROUPS)
+          : parseGroupList(runtimeEnv.CLOUD_GROUPS);
+      if (!targetGroups.length) {
+        log('perk_claim_denied_not_member', {});
+        return Response.json({ status: 'denied_not_member' });
+      }
+      let matchedGroup: number | undefined;
+      for (const group of targetGroups) {
+        const res = await routerStub.act({
+          action: 'get_group_member_info',
+          params: { group_id: group, user_id: qqId, no_cache: true },
+          timeoutMs: 10_000,
+        }) as { code?: string; data?: { user_id?: unknown } } | null;
+        if (res?.code === 'OK' && Number(res.data?.user_id) === qqId) {
+          matchedGroup = group;
+          break;
+        }
+        if (res?.code !== 'OK' && res?.code !== 'REJECTED') {
+          log('perk_claim_lookup_failed', {});
+          return Response.json({ status: 'lookup_failed' });
+        }
+      }
+      if (matchedGroup === undefined) {
+        log('perk_claim_denied_not_member', {});
+        return Response.json({ status: 'denied_not_member' });
+      }
+      // Deliberately bypasses GroupAgent, traces, and output-filter so API keys are delivered intact.
+      log('perk_claim_hit', {});
+      return Response.json({
+        status: 'hit',
+        reply: formatPerkReply(cfg),
+        matchedGroup,
+        groups: targetGroups,
+      });
     }
 
     if (pathname === '/internal/bind' && request.method === 'POST') {

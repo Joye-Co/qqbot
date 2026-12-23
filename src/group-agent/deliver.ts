@@ -33,6 +33,8 @@ export interface DeliveryInput {
   onResult?: (info: DeliveryResult) => void;
 }
 
+export type DeliveryMode = "forward" | "plain" | "card";
+
 export interface DeliveryResult {
   delivery: Delivery;
   /** The last code the router gave, or "ERROR" when the call itself threw. Empty when nothing was attempted. */
@@ -41,6 +43,9 @@ export interface DeliveryResult {
   attempts: number;
   /** The merged forward was rejected and the ordinary chunks were used. */
   fallback: boolean;
+  mode?: DeliveryMode;
+  /** Router result code from a failed or rejected merged forward attempt. */
+  forwardCode?: string;
 }
 
 export type DeliverFn = (input: DeliveryInput) => Promise<Delivery>;
@@ -65,8 +70,12 @@ export function routerDelivery(ns: RouterNamespace, wait: (ms: number) => Promis
     let attempts = 0;
     let lastCode = "";
     let fellBack = false;
+    let mode: DeliveryMode = "plain";
+    let forwardCode: string | undefined;
     const finish = (delivery: Delivery): Delivery => {
-      try { onResult?.({ delivery, code: lastCode, attempts, fallback: fellBack }); } catch { /* the log is best effort */ }
+      try {
+        onResult?.({ delivery, code: lastCode, attempts, fallback: fellBack, mode, ...(forwardCode ? { forwardCode } : {}) });
+      } catch { /* the log is best effort */ }
       return delivery;
     };
     const post = async (action: string, params: Record<string, unknown>) => {
@@ -111,6 +120,7 @@ export function routerDelivery(ns: RouterNamespace, wait: (ms: number) => Promis
     // When a rendered card image accompanies a concise reply (<= 450 chars, not explicitly forwarded),
     // send quote + brief intro + card image together in one single QQ message bubble.
     if (imageSegments.length && forward !== true && text.length <= 450) {
+      mode = "card";
       const message = [
         ...quoteSegment,
         ...(text.trim() ? [{ type: "text", data: { text } }] : []),
@@ -133,20 +143,25 @@ export function routerDelivery(ns: RouterNamespace, wait: (ms: number) => Promis
     let nodes: string[] | undefined;
     if (shouldForward(text, forward, FORWARD)) {
       try { nodes = semanticChunks(text, FORWARD.nodeMaxLen); } catch { nodes = undefined; }
+      // Indivisible links/blocks must not drop a long answer back to plain text; split into bounded forward nodes instead.
+      if (!nodes?.length) nodes = splitPlainReply(text, FORWARD.nodeMaxLen);
     }
     if (nodes?.length) {
+      mode = "forward";
       let selfId = "10000";
       try { const login = await act("get_login_info", {}); if (/^[1-9][0-9]{4,12}$/.test(String(login.data?.user_id ?? ""))) selfId = String(login.data!.user_id); } catch { /* the default id only changes the avatar */ }
       const message = nodes.map(chunk => ({ type: "node", data: { user_id: selfId, nickname: BOT_NAME, content: [{ type: "text", data: { text: chunk } }] } }));
       let code = "";
-      try { const sentForward = await act("send_group_forward_msg", { group_id: Number(groupId), message }); code = String(sentForward.code ?? ""); if (code === "OK") noteId(sentForward.data); } catch { lastCode = "ERROR"; return finish("uncertain"); }
+      try { const sentForward = await act("send_group_forward_msg", { group_id: Number(groupId), message }); code = String(sentForward.code ?? ""); if (code === "OK") noteId(sentForward.data); } catch { lastCode = "ERROR"; forwardCode = "ERROR"; return finish("uncertain"); }
       if (code === "OK") {
         await sendImageTail();
         return finish("sent");
       }
+      forwardCode = code || "UNKNOWN";
       // REJECTED is certain nondelivery: the ordinary chunks cannot duplicate it. Any other code ends here.
       if (code !== "REJECTED") return finish(NOT_SENT.has(code) ? "failed" : "uncertain");
       fellBack = true;
+      mode = "plain";
     }
     const chunks = splitPlainReply(text);
     let sent = 0;

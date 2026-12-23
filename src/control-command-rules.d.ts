@@ -1,4 +1,4 @@
-export type ControlCommand = "stop" | "reset_context" | "exit_document" | "refusal" | "reply_blocklist";
+export type ControlCommand = "stop" | "reset_context" | "exit_document" | "refusal" | "reply_blocklist" | "joye";
 export function controlCommand(message: unknown, selfId: number): ControlCommand | undefined;
 export const STOP_ACK: string;
 export const STOP_NONE: string;

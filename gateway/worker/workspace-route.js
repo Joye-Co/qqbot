@@ -48,8 +48,15 @@ async function qaCodes(sql, ids) {
 
 /** Visible entries and public message ids, as the public routes show them. */
 async function publicState(sql) {
-  const [entries, topics, sources, placements, projection] = await Promise.all([loadEntries(sql, "published"), loadTopics(sql), sourceSet(sql), loadPlacements(sql), workspaceProjection(sql)]);
-  const visible = project(entries, sources, topics, "all", placements);
+  const [entries, topics, sources, placements, projection, maps] = await Promise.all([
+    loadEntries(sql, "published"),
+    loadTopics(sql),
+    sourceSet(sql),
+    loadPlacements(sql),
+    workspaceProjection(sql),
+    projectionRevision(sql, ["messages", "entries", "topics", "meta"]).then((rev) => nicknames(sql, rev)),
+  ]);
+  const visible = project(entries, sources, topics, "all", placements, maps);
   const entryOf = new Map();
   for (const entry of visible) for (const id of entry.sourceIds) if (!entryOf.has(id)) entryOf.set(id, entry.id);
   return { visible, entryOf, ids: projection.ids, weekly: projection.weekly };
