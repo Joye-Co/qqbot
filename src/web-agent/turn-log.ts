@@ -44,6 +44,8 @@ export interface TurnLog {
   webAvailable?: boolean;
   /** #1477: a tool call was refused by the per-turn cap (the refusal text is in the trace). */
   toolLimited?: boolean;
+  /** Committed Generative UI cards for this turn, used for trace attribution. */
+  cards?: { name: string; id: string }[];
   trace?: AskTrace;
   /** Written by POST /api/agent/stop for a turn whose request was lost (#1331). Never replaces or outranks the turn's own log. */
   brief?: true;

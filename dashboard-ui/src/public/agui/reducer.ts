@@ -1,6 +1,6 @@
 // The run state of one 问夹夹 answer, folded from AG-UI events by a pure reducer. Rendering reads only this state, so
 // what the panel shows is a function of the event log and is table-tested offline.
-import { isCardName, MAX_CARDS, parseCardArgs, SHOW_ANSWER_CARD } from '../generative/card-tools.ts'
+import { isCardName, MAX_CARDS, parseCardArgs, SHOW_ANSWER_CARD, SHOW_ENTRY_CARD } from '../generative/card-tools.ts'
 import { isActivityKind, type ActivityKind, type AguiEvent } from './events.ts'
 
 export type ToolStatus = 'running' | 'done' | 'error'
@@ -58,7 +58,9 @@ function cardActivity(tool: ToolStep): { kind: ActivityKind; content: Record<str
   if (!isCardName(tool.name)) return null
   const args = parseCardArgs(tool.name, tool.args)
   if (!args) return null
-  return tool.name === SHOW_ANSWER_CARD ? { kind: 'answer_card', content: { qaId: (args as { qaId: string }).qaId } } : { kind: 'topic_card', content: { topicId: (args as { topicId: string }).topicId } }
+  if (tool.name === SHOW_ENTRY_CARD) return { kind: 'entry_card', content: { entryId: (args as { entryId: string }).entryId } }
+  if (tool.name === SHOW_ANSWER_CARD) return { kind: 'answer_card', content: { qaId: (args as { qaId: string }).qaId } }
+  return { kind: 'topic_card', content: { topicId: (args as { topicId: string }).topicId } }
 }
 
 /** Fold one event into the run. Unknown or malformed events return the same object. `at` is the client clock. */
@@ -123,7 +125,7 @@ export function reduceAguiEvent(state: RunState, ev: AguiEvent, at: number = Dat
       const tools = card ? state.tools.map(t => t.id === id ? { ...t, status: 'done' as const, endedAt: at } : t) : state.tools
       if (!card) return state
       // At most MAX_CARDS entity cards per answer, as the server enforces.
-      const cards = state.activities.filter(a => a.kind === 'answer_card' || a.kind === 'topic_card').length
+      const cards = state.activities.filter(a => a.kind === 'entry_card' || a.kind === 'answer_card' || a.kind === 'topic_card').length
       const key = `${tool.name}:${Object.values(card.content)[0]}`
       return { ...state, tools, activities: cards >= MAX_CARDS && !state.activities.some(a => a.id === key) ? state.activities : upsertActivity(state.activities, key, card.kind, card.content, false) }
     }
