@@ -9,7 +9,7 @@ import { createStreamFilter } from './edge-output.js';
 import { createCardSession, d1CardChecks, type CardCall, type CardSession } from './card-tools.js';
 import { bindGuidance } from './site-help.js';
 import { relativizeSiteLinks } from './site-links.js';
-import { formatHits, prepareRetrieval, recentCorpus, searchCorpus, sourceAppendix, visibleHits, type EdgeScope } from './edge-search.js';
+import { formatHits, prepareRetrieval, recentCorpus, searchCorpus, sourceAppendix, type EdgeScope } from './edge-search.js';
 import { TOOL_LIMIT_RESULT } from './turn-budget.js';
 import { endsWithHandback, toolCallNames, type TurnLog, fullTurnSource } from './turn-log.js';
 import { DEFAULT_REPORT_TIME_ZONE } from '../report-calendar.js';
@@ -17,7 +17,7 @@ import { currentTimeNote } from '../turn-time.js';
 import { QQ_THREAD, addThreadTurn, findWebThread, pageEntry, pageQa, threadContext, validWebId } from './edge-threads.js';
 import { NO_RECENT, formatRecent, recentSince, recentSources, recentWithFallback, summarizeRecent } from './recent-qa.js';
 import { profilePlaceholder, withoutBlock } from '../profiles/facts.js';
-import { answerUsesSource, citedRefs, groundedSources, isSocialTurn, noteCareerMiss, noteUncited, parseSearchSources, rewriteShortCites, stripCiteLine, stripCitationMarkers, usedCiteIds, type GroundedSource, type SearchSourceRef } from './grounding.js';
+import { answerUsesSource, citedRefs, isSocialTurn, noteCareerMiss, noteUncited, parseSearchSources, rewriteShortCites, searchContextSources, stripCiteLine, stripCitationMarkers, usedCiteIds, type GroundedSource, type SearchSourceRef } from './grounding.js';
 
 /**
  * One web turn on the stateless Worker (#326). Quota, the in-flight lock, threads and search
@@ -193,13 +193,13 @@ export async function edgeChat(viewer: EdgeViewer, rawMessage: unknown, emit: Ed
     const grounded = [...prepared.sources];
     const search = async (query: string) => {
       const found = await searchCorpus(deps.sql, query, scope);
-      const hits = visibleHits(query, found);
-      retrieved += hits.entries.length + hits.qa.length;
-      cardSession?.allowAnswers(hits.qa.flatMap(h => (h.id ? [h.id] : [])));
-      for (const source of groundedSources(query, found)) {
+      const sources = searchContextSources(found);
+      retrieved += sources.length;
+      cardSession?.allowAnswers(found.qa.flatMap(h => (h.id ? [h.id] : [])));
+      for (const source of sources) {
         if (!grounded.some(s => s.citeId === source.citeId)) grounded.push(source);
       }
-      const text = hits.entries.length || hits.qa.length ? formatHits(hits) : EMPTY_SEARCH;
+      const text = found.entries.length || found.qa.length ? formatHits(found) : EMPTY_SEARCH;
       cardSession?.scanTopics(text);
       return text;
     };
