@@ -85,23 +85,23 @@ after(async () => {
 })
 
 describe('account page consolidation', { concurrency: 1 }, () => {
-  test('an email account without a level sees no level card and still has the questions card', async () => {
+  test('an email account without a level sees no level card on /account', async () => {
     tier = 'email'
     localStorage.clear()
     const { host, unmount } = await mount(createElement(AccountPage))
     assert.equal(host.textContent?.includes('等级只升不降'), false, '/account has no empty level card')
     assert.equal(host.querySelector('input[placeholder^="2–20 个字"]'), null)
-    assert.ok(host.querySelector('#my-questions'), '/account holds my-questions card')
+    assert.equal(host.querySelector('#my-questions'), null, 'conversations live in the sidebar, not on /account')
     await unmount()
   })
 
-  test('/account holds profile summary, my-questions, attribution form and level breakdown for a member', async () => {
+  test('/account holds profile summary, attribution form and level breakdown for a member', async () => {
     tier = 'member'
     const { host, unmount } = await mount(createElement(AccountPage))
     const profile = host.querySelector('[aria-label="我的画像"]')
     assert.ok(profile, 'profile summary link lives on /account')
     assert.equal(profile.querySelector('a')?.getAttribute('href'), '/home/profile')
-    assert.ok(host.querySelector('#my-questions'), 'my-questions card lives on /account')
+    assert.equal(host.querySelector('#my-questions'), null, 'conversations live in the sidebar, not on /account')
     const section = host.querySelector('#contributor')
     assert.ok(section, '/account#contributor exists')
     assert.ok(section.querySelector('input[placeholder^="2–20 个字"]'), 'attribution form')

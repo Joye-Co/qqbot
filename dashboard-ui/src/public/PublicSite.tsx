@@ -26,10 +26,12 @@ import { useCanvas } from './canvas'
 import { loginHrefFor } from './guest-login'
 import { ChunkErrorBoundary } from '@/components/site/ChunkErrorBoundary'
 import { ssrBodyFor } from './ssr-body'
+import type { MyQuestion } from './workspace'
 
-// The canvas, its sandbox, the MCP Apps bridge and the search palette load only when opened.
+// The canvas, its sandbox, the MCP Apps bridge, the search palette and the group Q&A viewer load only when opened.
 const CanvasPanel = lazy(() => import('./sandbox/CanvasPanel'))
 const CommandPalette = lazy(() => import('./CommandPalette').then(m => ({ default: m.CommandPalette })))
+const GroupQuestionView = lazy(() => import('./GroupQuestionView'))
 
 // #1359: every page except the home page is its own chunk, fetched when its route is first visited.
 // A static import of a page here puts it (and its markdown / chart dependencies) back in the entry chunk
@@ -80,8 +82,11 @@ export function PublicSite() {
   const closed = meta.data && !meta.data.enabled && route.page !== 'about' && route.page !== 'updates'
   const sections = useSectionOpen(meta.data?.environment, location.search)
   const [palette, setPalette] = useState(false)
+  const [groupQuestion, setGroupQuestion] = useState<MyQuestion | null>(null)
+  const [groupRev, setGroupRev] = useState(0)
   const openPalette = () => setPalette(true)
   usePaletteHotkey(openPalette)
+  useEffect(() => { if (route.page !== 'home') setGroupQuestion(null) }, [route.page])
   const account = useAccount(), signedIn = account.state === 'in'
   // 入口, 反馈, 提问, 回答成功, 滚动深度 and 页面停留 all read this one boolean.
   const isAdmin = account.me?.isAdmin === true
@@ -158,8 +163,21 @@ export function PublicSite() {
       <Suspense fallback={loading}>{page}</Suspense>
     </ChunkErrorBoundary>
   )
+  const selectGroupQuestion = (q: MyQuestion) => {
+    setGroupQuestion(q)
+    if (location.pathname !== '/') navigate('/')
+  }
   const main = onHome
-    ? <main id="main" tabIndex={-1} className="flex h-[calc(100svh-3.5rem)] min-h-0 flex-col outline-none lg:h-svh"><AgentPanel agent={agent} signedIn={signedIn} loginHref={loginHref} /></main>
+    ? (
+      <main id="main" tabIndex={-1} className="flex h-[calc(100svh-3.5rem)] min-h-0 flex-col outline-none lg:h-svh">
+        {groupQuestion ? (
+          <Suspense fallback={<div className="p-6">{loading}</div>}>
+            <GroupQuestionView key={groupQuestion.id} question={groupQuestion} agent={agent} onClose={() => setGroupQuestion(null)}
+              onWithdrawn={id => { setGroupQuestion(prev => prev?.id === id ? { ...prev, withdrawal: 'pending' } : prev); setGroupRev(r => r + 1) }} />
+          </Suspense>
+        ) : <AgentPanel agent={agent} signedIn={signedIn} loginHref={loginHref} />}
+      </main>
+    )
     : (
       <main id="main" tabIndex={-1} key={inbox ? 'qa' : route.page === 'library' ? 'library' : key} className={`page-frame flex flex-col outline-none ${inbox ? 'min-h-0 flex-1 py-6' : 'flex-[1_0_auto] pt-10 pb-20 max-sm:pt-6'}`}>
         {!closed && <ExploreTabs pathname={location.pathname} search={location.search} sections={sections} />}
@@ -174,6 +192,7 @@ export function PublicSite() {
       {/* First Tab on every page (#827). The router would treat #main as a page change, so focus moves here. */}
       <a href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')?.focus() }} className="fixed top-3 left-3 z-[60] -translate-y-24 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground no-underline focus:translate-y-0">跳到正文</a>
       <AppSidebar links={links} active={active} agent={agent} signedIn={signedIn} isMember={account.me?.tier === 'member'} user={user} loginHref={loginHref} showLogin={showLogin} isAdmin={isAdmin} mcp={mcpOn} onSearch={openPalette}
+        activeGroupId={groupQuestion?.id} groupRevision={groupRev} onSelectGroup={selectGroupQuestion} onClearGroup={() => setGroupQuestion(null)}
         updates={<UpdatesHint releases={releases} onUpdatesPage={route.page === 'updates'} wide />} />
       <div data-scroll-root className="flex min-h-0 min-w-0 flex-1 flex-col">
         {main}

@@ -729,7 +729,7 @@ function myQuestions() {
   const mine = asked().slice(0, 3).filter(c => WITHDRAWALS.every(w => w.questionId !== c.id || w.status !== 'withdrawn')).map(c => {
     const entry = cited(c.id)
     const qaPath = (() => { try { return /^[a-f0-9]{24}$/.test(c.id) ? qaCanonicalPath(c.id, c.question.text) : undefined } catch { return undefined } })()
-    return { id: c.id, t: c.question.t, source: 'group', question: c.question.text, status: entry ? 'entry' : 'public', url: entry ? `/entries?id=${entry.id}` : (qaPath ?? `/discussions?id=${c.id}`), withdrawal: withdrawalOf(c.id) }
+    return { id: c.id, t: c.question.t, source: 'group', question: c.question.text, ...(c.answer?.text ? { answer: c.answer.text } : {}), status: entry ? 'entry' : 'public', url: entry ? `/entries?id=${entry.id}` : (qaPath ?? `/discussions?id=${c.id}`), withdrawal: withdrawalOf(c.id) }
   })
   return [...mine,
     { id: 'p1', t: '2026-10-02T13:20:00Z', source: 'group', question: '示例：周末有人一起组队做 agent 评测吗？', status: 'private_group', withdrawal: null },
