@@ -10,7 +10,7 @@ const AnswerCard = lazy(() => import('../generative/AnswerCard'))
 const TopicCard = lazy(() => import('../generative/TopicCard'))
 
 const TOOL_LABEL: Record<string, string> = {
-  search_knowledge: '查知识库', search_entries: '查知识库', kb_search: '查知识库', search_public: '查公开讨论', read_entry: '读答案', read_qa: '读原始讨论',
+  search_knowledge: '查知识库', search_entries: '查知识库', kb_search: '查知识库', search_public: '查公开讨论', list_public_topics: '查公开话题目录', read_entry: '读答案', read_qa: '读原始讨论',
   web_search: '联网搜索', fetch_url: '读网页', github_tree: '读 GitHub 文件列表', github_file: '读 GitHub 文件', github_repo: '读 GitHub 仓库',
   render_interactive_view: '生成交互视图', show_entry_card: '调出条目卡', show_answer_card: '调出答案卡', show_topic_card: '调出专题卡',
 }

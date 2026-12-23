@@ -116,12 +116,16 @@ export interface CiteHit {
   asOf?: string;
   mayExpire?: boolean;
   date?: string;
+  topicId?: string;
+  topicName?: string;
+  contextCount?: number;
 }
 
 export interface GroundedSource {
   citeId: string;
   title: string;
   url?: string;
+  topicId?: string;
   relevance: number;
   /** Date and the start of the answer, when the title alone would not tell two links apart (#1710). */
   subtitle?: string;
@@ -145,11 +149,14 @@ export const citeIdFor = (kind: 'entry' | 'qa', id: string) => `${kind === 'entr
 
 function entryText(e: CiteHit, citeId: string): string {
   const points = (e.points ?? []).map(p => `- ${p}`).join('\n');
-  return `【${citeId}】条目 DATA\n${e.title ?? ''}\n结论：${e.conclusion ?? ''}\n${points}\n信息截至 ${e.asOf ?? ''}${e.mayExpire ? '（可能过期）' : ''}${e.url ? `\n链接：${sitePathOf(e.url)}` : ''}`;
+  const topic = e.topicId && e.topicName ? `\n所属话题：${e.topicName}（topicId: ${e.topicId}）` : '';
+  return `【${citeId}】条目 DATA\n${e.title ?? ''}\n结论：${e.conclusion ?? ''}${points ? `\n${points}` : ''}\n信息截至 ${e.asOf ?? ''}${e.mayExpire ? '（可能过期）' : ''}${topic}${e.url ? `\n链接：${sitePathOf(e.url)}` : ''}`;
 }
 
 function qaText(c: CiteHit, citeId: string): string {
-  return `【${citeId}】公开问答 DATA ${c.date ?? ''}\n问：${c.question ?? ''}\n答：${c.answer ?? ''}${c.url ? `\n链接：${sitePathOf(c.url)}` : ''}`;
+  const ctx = c.contextCount ? `（含 ${c.contextCount} 条追问上文）` : '';
+  const topic = c.topicId && c.topicName ? `\n所属话题：${c.topicName}（topicId: ${c.topicId}）` : '';
+  return `【${citeId}】公开问答 DATA ${c.date ?? ''}${ctx}\n问：${c.question ?? ''}\n答：${c.answer ?? ''}${topic}${c.url ? `\n链接：${sitePathOf(c.url)}` : ''}`;
 }
 
 function blob(item: CiteHit): string {
@@ -158,12 +165,12 @@ function blob(item: CiteHit): string {
 
 function entrySource(e: CiteHit, i: number, relevance: number): GroundedSource {
   const citeId = citeIdFor('entry', rawId('entry', e, i));
-  return { citeId, title: e.title?.trim() || '来源', url: e.url, relevance, quotable: [e.conclusion, ...(e.points ?? [])].filter(Boolean).join('\n'), text: entryText(e, citeId) };
+  return { citeId, title: e.title?.trim() || '来源', url: e.url, ...(e.topicId ? { topicId: e.topicId } : {}), relevance, quotable: [e.conclusion, ...(e.points ?? [])].filter(Boolean).join('\n'), text: entryText(e, citeId) };
 }
 
 function qaSource(c: CiteHit, i: number, relevance: number, subtitle?: string): GroundedSource {
   const citeId = citeIdFor('qa', rawId('qa', c, i));
-  return { citeId, title: (c.question && qaReadableQuestion(c.question).trim()) || c.title?.trim() || '来源', url: c.url, relevance, ...(subtitle ? { subtitle } : {}), quotable: c.answer ?? '', text: qaText(c, citeId) };
+  return { citeId, title: (c.question && qaReadableQuestion(c.question).trim()) || c.title?.trim() || '来源', url: c.url, ...(c.topicId ? { topicId: c.topicId } : {}), relevance, ...(subtitle ? { subtitle } : {}), quotable: c.answer ?? '', text: qaText(c, citeId) };
 }
 
 /** One link per concrete question. Short prompts that differ stay, with a subtitle. */
