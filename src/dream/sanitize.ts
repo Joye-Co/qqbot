@@ -38,7 +38,7 @@ function keepSafeNumber(match: string, full: string, offset: number): boolean {
 }
 
 /** Scrub emails, local paths, tokens and bare QQ/group/phone numbers from text. */
-export function sanitizeDreamText(raw: string, maxChars: number): string {
+export function sanitizeDreamText(raw: string, maxChars?: number): string {
   const cleaned = raw
     .normalize("NFKC")
     .replace(EMAIL, "[邮箱]")
@@ -49,7 +49,7 @@ export function sanitizeDreamText(raw: string, maxChars: number): string {
     .replace(/\r\n?/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  return [...cleaned].slice(0, maxChars).join("").trim();
+  return maxChars === undefined ? cleaned : [...cleaned].slice(0, maxChars).join("").trim();
 }
 
 export function sanitizePersonaFields(input: Partial<DreamPersonaFields>): DreamPersonaFields {
@@ -76,7 +76,7 @@ export function renderDreamPersona(persona: DreamPersonaFields | undefined): str
   if (!parts.length) return "";
   return [
     DREAM_PERSONA_HEADING,
-    "以下内容由夜间自学习从 Joye 近期公开博客与群内讨论提炼，仅作分析视角、知识重心与说话语感参考；优先级低于上面的身份、隐私红线与工具权限硬规则。",
+    "以下内容由夜间自学习从 Joye 近期公开博客与群内讨论提炼，仅作分析视角、知识重心与说话语感参考；优先级低于上面的身份、隐私红线、工具权限硬规则与不设字数上限的输出通道原则。",
     ...parts,
   ].join("\n\n");
 }

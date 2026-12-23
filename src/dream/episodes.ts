@@ -17,7 +17,11 @@ export const EPISODE_WINDOW = {
   afterMs: 15 * 60_000,
   mergeGapMs: 30 * 60_000,
   maxPassChars: 120_000,
+  maxBotChars: 4000,
+  maxUserChars: 2500,
 } as const;
+
+export const EPISODE_TRUNCATED_NOTE = "素材展示上限省略，非实际发送截断";
 
 export interface RawChatRow {
   seq: number;
@@ -47,6 +51,15 @@ function isSubstantiveOwnerTurn(text: string): boolean {
   const t = text.trim();
   if (!t || PURE_SHARE_OR_MEDIA.test(t)) return false;
   return true;
+}
+
+function formatEpisodeBody(raw: string, maxChars: number): string {
+  const cleaned = sanitizeDreamText(raw);
+  if (!cleaned) return "";
+  const chars = [...cleaned];
+  if (chars.length <= maxChars) return cleaned.replace(/\n+/g, " ⏎ ");
+  const head = chars.slice(0, maxChars).join("").trimEnd().replace(/\n+/g, " ⏎ ");
+  return `${head} …[仅因${EPISODE_TRUNCATED_NOTE}，后略 ${chars.length - maxChars} 字]`;
 }
 
 function hhmm(iso: string): string {
@@ -146,7 +159,7 @@ export function buildEpisodesFromRows(rows: readonly RawChatRow[], ownerIds: Rea
       const rawBody = r.role === "bot"
         ? r.text.replace(/^正在回复\s+[^：:\n]+[：:]\s*/u, "")
         : r.text;
-      const body = sanitizeDreamText(rawBody, r.role === "bot" ? 900 : 2500).replace(/\n+/g, " ⏎ ");
+      const body = formatEpisodeBody(rawBody, r.role === "bot" ? EPISODE_WINDOW.maxBotChars : EPISODE_WINDOW.maxUserChars);
       if (!body) continue;
       lines.push(`[${hhmm(r.at)} ${who}] ${replyPrefix}${body}`);
     }
