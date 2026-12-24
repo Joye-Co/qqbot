@@ -42,14 +42,18 @@ test('sidebar: three main destinations; 接入 MCP only where /mcp is on', () =>
   assert.deepEqual(navFor(true).map(l => l.label), ['工作台', '知识库', '接入 MCP'])
 })
 
-test('footer: the 管理 link is only for an admin', () => {
-  const labels = (admin: boolean) => footerLinks(admin).map(l => l.label)
-  assert.deepEqual(labels(false), ['夹夹周报', '更新公告', '点子墙', '关于', '隐私说明', '讨论趋势'])
+test('footer: top-level secondary links stay deduplicated from main nav; 管理 is admin-only', () => {
+  const labels = (admin: boolean, mcp = false) => footerLinks(admin, mcp).map(l => l.label)
+  assert.deepEqual(labels(false), ['点子墙', '讨论趋势', '更新公告'])
   assert.equal(footerLinks(false).some(l => l.href === '/admin'), false)
-  assert.deepEqual(labels(true), ['夹夹周报', '更新公告', '点子墙', '关于', '隐私说明', '讨论趋势', '管理'])
-  // #1188: 接入 MCP only where /mcp is on (mcp-entry.test.ts).
-  assert.deepEqual(footerLinks(false, true).map(l => l.label), ['夹夹周报', '更新公告', '点子墙', '接入 MCP', '关于', '隐私说明', '讨论趋势'])
+  assert.deepEqual(labels(true), ['点子墙', '讨论趋势', '更新公告', '管理'])
+  assert.deepEqual(labels(false, true), ['点子墙', '讨论趋势', '更新公告', '关于'])
+  assert.deepEqual(labels(true, true), ['点子墙', '讨论趋势', '更新公告', '关于', '管理'])
   assert.equal(footerLinks(true).find(l => l.label === '管理')?.href, '/admin')
+  for (const mcp of [false, true]) {
+    const mainHrefs = new Set(navFor(mcp).map(l => l.href))
+    assert.equal(footerLinks(true, mcp).some(l => mainHrefs.has(l.href)), false, `no duplicate link with main nav (mcp=${mcp})`)
+  }
   const footer = read('src/components/site/SiteFooter.tsx')
   const site = read('src/public/PublicSite.tsx')
   assert.match(footer, /footerLinks\(isAdmin, mcp\)/)

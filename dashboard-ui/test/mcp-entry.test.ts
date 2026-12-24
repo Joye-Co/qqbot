@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { ViteDevServer } from 'vite'
 import { createTestServer } from './vite-test-server.ts'
-import { footerLinks } from '../src/site-nav.ts'
+import { footerLinks, navFor } from '../src/site-nav.ts'
 import { MCP_ENTRY_TEXT, mcpOnFrom } from '../src/public/mcp-entry.ts'
 
 const vite: ViteDevServer = await createTestServer({
@@ -24,13 +24,15 @@ const { SiteFooter } = await vite.ssrLoadModule('/src/components/site/SiteFooter
 
 const withMcp = (on: boolean, el: ReturnType<typeof createElement>) => renderToStaticMarkup(createElement(McpOn.Provider, { value: on }, el))
 
-test('the footer links to /mcp for everyone where /mcp is on, and nowhere while it is off', () => {
+test('main nav links to /mcp where /mcp is on without duplicating it in the footer', () => {
+  assert.ok(navFor(true).some(l => l.href === '/mcp' && l.label === '接入 MCP'))
+  assert.equal(navFor().some(l => l.href === '/mcp'), false, 'off by default')
+  assert.equal(navFor(false).some(l => l.href === '/mcp'), false)
   for (const admin of [false, true]) {
-    assert.ok(footerLinks(admin, true).some(l => l.href === '/mcp' && l.label === '接入 MCP'))
-    assert.equal(footerLinks(admin).some(l => l.href === '/mcp'), false, 'off by default')
+    assert.equal(footerLinks(admin, true).some(l => l.href === '/mcp'), false)
     assert.equal(footerLinks(admin, false).some(l => l.href === '/mcp'), false)
   }
-  assert.match(renderToStaticMarkup(createElement(SiteFooter, { mcp: true })), /href="\/mcp"/)
+  assert.match(renderToStaticMarkup(createElement(SiteFooter, { mcp: true })), /href="\/about"/)
   assert.doesNotMatch(renderToStaticMarkup(createElement(SiteFooter, {})), /href="\/mcp"/)
 })
 

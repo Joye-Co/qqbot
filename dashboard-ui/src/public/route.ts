@@ -224,7 +224,7 @@ export function entriesListQuery(filters: LibraryFilters, page: number, pageSize
 }
 
 export const publicNav = () => navFor(false)
-const EXPLORE_PAGES: readonly Page[] = ['library', 'entry', 'picks', 'topics', 'interviews', 'reports', 'weekly', 'qa', 'community', 'contributor', 'trends', 'ideas']
+const EXPLORE_PAGES: readonly Page[] = ['library', 'entry', 'picks', 'topics', 'interviews', 'reports', 'weekly', 'qa', 'community', 'contributor']
 /** The sidebar item a page belongs to. Every content page lives under 知识库. */
 export function navLabelFor(page: Page): string | undefined {
   if (page === 'home' || page === 'workspace' || page === 'profile') return '工作台'

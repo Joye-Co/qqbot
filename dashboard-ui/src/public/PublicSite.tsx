@@ -5,7 +5,7 @@ import { isObject } from '@/api'
 import { useResource } from '@/use-resource'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Meta } from '@/types'
-import { navFor } from '@/site-nav'
+import { footerLinks, navFor } from '@/site-nav'
 import { documentTitle, navLabelFor, parseRoute, threadHref } from './route'
 import { useSectionOpen } from './use-section-open'
 import { interceptClicks, navigate, useLocationKey } from './router'
@@ -120,6 +120,7 @@ export function PublicSite() {
   }, [agent.threadId, route.page, route.id, signedIn])
 
   const links = navFor(mcpOn)
+  const paletteLinks = [...links, ...footerLinks(false, mcpOn)]
   const active = navLabelFor(route.page)
   const user = account.me ? { name: account.me.email, initial: account.me.email.slice(0, 1).toUpperCase(), note: account.me.tier === 'member' ? '已绑定 QQ' : '邮箱账号' } : undefined
   const loginHref = loginHrefFor(location.pathname, location.search)
@@ -191,7 +192,7 @@ export function PublicSite() {
     <div className={`flex bg-background text-foreground max-lg:flex-col ${height}`}>
       {/* First Tab on every page (#827). The router would treat #main as a page change, so focus moves here. */}
       <a href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')?.focus() }} className="fixed top-3 left-3 z-[60] -translate-y-24 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground no-underline focus:translate-y-0">跳到正文</a>
-      <AppSidebar links={links} active={active} agent={agent} signedIn={signedIn} isMember={account.me?.tier === 'member'} user={user} loginHref={loginHref} showLogin={showLogin} isAdmin={isAdmin} mcp={mcpOn} onSearch={openPalette}
+      <AppSidebar links={links} active={active} pathname={location.pathname} agent={agent} signedIn={signedIn} isMember={account.me?.tier === 'member'} user={user} loginHref={loginHref} showLogin={showLogin} isAdmin={isAdmin} mcp={mcpOn} onSearch={openPalette}
         activeGroupId={groupQuestion?.id} groupRevision={groupRev} onSelectGroup={selectGroupQuestion} onClearGroup={() => setGroupQuestion(null)}
         updates={<UpdatesHint releases={releases} onUpdatesPage={route.page === 'updates'} wide />} />
       <div data-scroll-root className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -199,7 +200,7 @@ export function PublicSite() {
         {!onHome && !inbox && <SiteFooter isAdmin={isAdmin} mcp={mcpOn} />}
       </div>
       {canvas && <Suspense fallback={null}><CanvasPanel canvas={canvas} onFollowUp={text => agent.ask(text)} /></Suspense>}
-      {palette && <Suspense fallback={null}><CommandPalette open={palette} onOpenChange={setPalette} links={links} /></Suspense>}
+      {palette && <Suspense fallback={null}><CommandPalette open={palette} onOpenChange={setPalette} links={paletteLinks} /></Suspense>}
     </div>
     </McpOn.Provider>
     </AgentCtx.Provider>

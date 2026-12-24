@@ -19,7 +19,7 @@ const readCollapsed = () => { try { return localStorage.getItem(COLLAPSED) === '
 
 export type SidebarUser = { name: string; initial: string; note: string }
 type Props = {
-  links: NavLink[]; active?: string; agent: AgentApi; signedIn: boolean; isMember: boolean; user?: SidebarUser; loginHref: string; showLogin: boolean
+  links: NavLink[]; active?: string; pathname: string; agent: AgentApi; signedIn: boolean; isMember: boolean; user?: SidebarUser; loginHref: string; showLogin: boolean
   isAdmin: boolean; mcp: boolean; onSearch: () => void; updates?: ReactNode
   activeGroupId?: string; groupRevision: number; onSelectGroup: (q: MyQuestion) => void; onClearGroup: () => void
 }
@@ -33,7 +33,7 @@ function newConversation(agent: AgentApi, onClearGroup: () => void) {
 }
 
 /** One column of the shell: new conversation, the three destinations, the conversations and the account. */
-function SidebarBody({ links, active, agent, signedIn, isMember, user, loginHref, showLogin, isAdmin, mcp, onSearch, updates, activeGroupId, groupRevision, onSelectGroup, onClearGroup, compact = false, onNavigate, onCollapse }: Props & { compact?: boolean; onNavigate?: () => void; onCollapse?: () => void }) {
+function SidebarBody({ links, active, pathname, agent, signedIn, isMember, user, loginHref, showLogin, isAdmin, mcp, onSearch, updates, activeGroupId, groupRevision, onSelectGroup, onClearGroup, compact = false, onNavigate, onCollapse }: Props & { compact?: boolean; onNavigate?: () => void; onCollapse?: () => void }) {
   const go = (label: string) => { report(navClickEvent(label, onCollapse ? 'sidebar' : 'drawer', usageAdmin())); onClearGroup(); onNavigate?.() }
   const item = (on: boolean) => `flex min-h-10 items-center gap-3 rounded-xl text-[15px] no-underline ${compact ? 'justify-center' : 'px-3'} ${on ? 'bg-sidebar-accent font-bold text-foreground' : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground'}`
   return (
@@ -65,7 +65,10 @@ function SidebarBody({ links, active, agent, signedIn, isMember, user, loginHref
         {updates}
         {!compact && (
           <nav aria-label="更多" className="flex flex-wrap gap-x-3 gap-y-1 px-1 text-xs">
-            {footerLinks(isAdmin, mcp).map(l => <a key={l.href} href={l.href} onClick={() => go(l.label)} className="text-muted-foreground no-underline hover:text-foreground">{l.label}</a>)}
+            {footerLinks(isAdmin, mcp).map(l => {
+              const on = pathname === l.href || pathname === `${l.href}/`
+              return <a key={l.href} href={l.href} aria-current={on ? 'page' : undefined} onClick={() => go(l.label)} className={`no-underline ${on ? 'font-bold text-foreground' : 'text-muted-foreground hover:text-foreground'}`}>{l.label}</a>
+            })}
           </nav>
         )}
         <div className={`flex items-center gap-2 ${compact ? 'flex-col' : ''}`}>

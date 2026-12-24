@@ -99,7 +99,7 @@ export const SITE_ENTRIES: readonly SiteEntry[] = [
   {
     id: 'browse', title: '站内内容导航', paths: ['/', '/entries', '/explore', '/discussions', '/topics', '/picks', '/reports', '/weekly', '/trends', '/about'],
     asks: ['站内有哪些功能', '网站有什么', '话题页是什么', '答案页是什么', '周报在哪', '面经在哪'],
-    body: '左侧边栏三个主入口：工作台（首页）、知识库、接入 MCP（未开放时是关于）。知识库（/entries，也可以打开 /explore）分四个标签：精选答案、专题路线（/topics）、观点对比与周报、条件面经（/interviews，没有公开面经时不显示）。/entries 是整理好的答案，/discussions 是原始讨论，/topics 是按话题归类的页面（/topics?filter=picks 是推荐），/interviews 是公开面经，/reports 是夹夹周报列表。单期周报的地址是 /reports/weekly-开始日-结束日，单期日报是 /reports/daily-日期；旧的 /reports?id= 会跳到这个地址。/weekly 是每周精选，/trends 是讨论趋势，/about 介绍夹夹和本站（含隐私说明）。',
+    body: '左侧边栏三个主入口：工作台（首页）、知识库、接入 MCP（未开放时是关于）；左下角保留独立顶层入口：点子墙（/ideas）、讨论趋势（/trends）、更新公告（/updates）与关于（/about）。知识库（/entries，也可以打开 /explore）分四个标签：精选答案、专题路线（/topics）、观点对比与周报、条件面经（/interviews，没有公开面经时不显示）。/entries 是整理好的答案，/discussions 是原始讨论，/topics 是按话题归类的页面（/topics?filter=picks 是推荐），/interviews 是公开面经，/reports 是夹夹周报列表。单期周报的地址是 /reports/weekly-开始日-结束日，单期日报是 /reports/daily-日期；旧的 /reports?id= 会跳到这个地址。/weekly 是每周精选，/trends 是讨论趋势，/about 介绍夹夹和本站（含隐私说明）。',
   },
   {
     id: 'ideas', title: '点子墙', paths: ['/ideas'],

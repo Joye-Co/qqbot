@@ -13,16 +13,15 @@ export function navFor(mcp = false): NavLink[] {
 }
 
 const SECONDARY: NavLink[] = [
-  { label: '夹夹周报', href: '/reports' },
-  { label: '更新公告', href: '/updates' },
   { label: '点子墙', href: '/ideas' },
-  ABOUT,
-  { label: '隐私说明', href: '/about#privacy' },
   { label: '讨论趋势', href: '/trends' },
+  { label: '更新公告', href: '/updates' },
 ]
 
-/** Secondary links (sidebar foot and page footer). `/admin` is a real route; the link is only for an admin account. */
+/** Top-level secondary links (sidebar foot and narrow-screen page footer).
+ * Keeps only standalone top-level destinations not already reachable from main nav or knowledge-base tabs.
+ * When /mcp is off, 关于 already occupies the 3rd main nav slot so it is not duplicated here. */
 export function footerLinks(isAdmin: boolean, mcp = false): NavLink[] {
-  const links = mcp ? [...SECONDARY.slice(0, 3), MCP, ...SECONDARY.slice(3)] : SECONDARY
+  const links = mcp ? [...SECONDARY, ABOUT] : SECONDARY
   return isAdmin ? [...links, { label: '管理', href: '/admin' }] : links
 }
