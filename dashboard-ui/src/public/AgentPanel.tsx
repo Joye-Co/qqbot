@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
-import { ArrowRight, ArrowUp, Check, Copy, Download, FileText, FolderGit2, Lightbulb, Loader2, Paperclip, Route, RotateCw, Sparkles, Square, SquarePen, ThumbsDown, ThumbsUp, UserSearch, X, type LucideIcon } from 'lucide-react'
+import { ArrowRight, ArrowUp, Check, Copy, Download, FileText, FolderGit2, Lightbulb, Loader2, Route, RotateCw, Sparkles, Square, SquarePen, ThumbsDown, ThumbsUp, UserSearch, X, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/sonner'
 import { Mascot } from '@/components/site/Mascot'
@@ -223,8 +223,7 @@ function Composer({ agent, signedIn, loginHref, login, box, large }: { agent: Ag
           enterKeyHint="send"
           placeholder={signedIn ? '描述你卡住的地方，Enter 发送，Shift+Enter 换行' : '问夹夹，访客可以先免费问一次'}
           className={`w-full resize-none bg-transparent px-4 pt-3 leading-relaxed outline-none [field-sizing:content] placeholder:text-muted-foreground/70 disabled:opacity-50 ${large ? 'max-h-60 min-h-24 text-lg max-sm:min-h-16 max-sm:text-base' : 'max-h-48 min-h-11 text-[15px]'}`} />
-        <div className="flex items-center gap-2 px-2.5 pt-1 pb-2.5">
-          <button type="button" disabled aria-label="附件和链接（即将开放）" title="附件和链接（即将开放）" className="flex size-9 items-center justify-center rounded-xl text-muted-foreground disabled:opacity-40"><Paperclip className="size-4" /></button>
+        <div className="flex items-center gap-2 pt-1 pr-2.5 pb-2.5 pl-4">
           <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{quotaNote(agent.quota)}</span>
           {agent.busy && <button type="button" onClick={agent.stop} aria-label="停止回答" title="停止回答" className="flex size-10 shrink-0 items-center justify-center rounded-xl border hover:bg-muted"><Square className="size-3.5 fill-current" /></button>}
           {agent.busy && agent.draft.trim() && !agent.queued && <button type="button" onClick={() => void agent.sendQueued()} aria-label="等这句答完再问" title="等这句答完再问" className="flex h-10 shrink-0 items-center justify-center rounded-xl border px-3 text-xs font-bold hover:bg-muted">答完再问</button>}
