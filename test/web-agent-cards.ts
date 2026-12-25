@@ -16,6 +16,7 @@ const { edgeChat } = await import('../src/web-agent/edge-chat.js');
 const { handleWebAgent } = await import('../src/web-agent/edge-http.js');
 const { runAgentTurn, webSystem, WEB_SYSTEM } = await import('../src/web-agent/edge-ask.js');
 const { CARD_RULES, CARD_TOOL_NAMES, MAX_CARDS_PER_ANSWER, createCardSession, d1CardChecks } = await import('../src/web-agent/card-tools.js');
+const { d1QqMemory } = await import('../src/web-agent/qq-memory-d1.js');
 const { stripCardToolLeak } = await import('../src/web-agent/edge-output.js');
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
@@ -477,5 +478,144 @@ test('#1683: a card failure copied into the answer is not user-visible', async (
   assert.doesNotMatch(result.text, LEAK);
   assert.match(result.text, /结论如下/);
   assert.match(JSON.stringify(result.log?.trace), /不在本轮检索结果里/);
+  store.close();
+});
+
+test('#35: follow-up turn allows show_answer_card for public /qa/ links from thread history, while rejecting withdrawn, ambiguous and user-pasted ids', async () => {
+  const { store, sql } = openPrefixed();
+  const threadId = 'threadHistory001';
+  store.db.prepare('INSERT INTO agent_threads(user_id, id, origin, title, created_at, updated_at) VALUES (?,?,?,?,?,?)')
+    .run('user-1', threadId, 'web', '追问测试', T, T);
+  // Turn 1 answer cited FULL via short permalink and AMB_A via ambiguous prefix; Turn 1 user question pasted qa00000009 (unretrieved).
+  store.db.prepare('INSERT INTO public_qa (id, question, answer, asked_on, url, visitor) VALUES (?,?,?,?,?,1)')
+    .run('qa00000009', '未入检测试题', '正文', '2026-10-01', '/qa/qa00000009');
+  store.db.prepare('INSERT INTO agent_thread_turns(user_id, thread_id, id, at, question, answer) VALUES (?,?,?,?,?,?)')
+    .run('user-1', threadId, 'turn-1', T, '之前的问题里贴了 /qa/qa00000009', '参考讨论见 /qa/28dffdac-独有前缀专项问答 以及 /qa/085fcb55-歧义前缀');
+
+  const runFollowUp = async (question: string, calls: ReturnType<typeof fauxAssistantMessage>[]) => {
+    const s = script(cards('展开说明如下，见 /qa/28dffdac-独有前缀专项问答', ...calls));
+    const tools: { name: string; id: string }[] = [];
+    const result = await edgeChat(
+      { userId: 'user-1' },
+      question,
+      { delta() {}, replace() {}, tool: c => tools.push({ name: c.name, id: c.id }) },
+      new AbortController().signal,
+      {
+        sql,
+        limits: LIMITS,
+        now: () => NOW + 60_000,
+        cards: true,
+        ask: i => runAgentTurn({ streamFn: s.streamFn, model: s.model, ...i }),
+      },
+      undefined,
+      threadId,
+    );
+    return { result, tools };
+  };
+
+  // Follow-up passing 8-hex short prefix from history -> allowed and resolved to FULL
+  const byPrefix = await runFollowUp('把刚才那个展开讲讲', [call('show_answer_card', { qaId: '28dffdac' })]);
+  assert.equal(byPrefix.result.status, 'ok');
+  assert.deepEqual(byPrefix.tools, [{ name: 'show_answer_card', id: FULL }]);
+
+  // Follow-up passing full 24-hex id whose short permalink was in history -> allowed
+  const byFull = await runFollowUp('再详细说一下刚才那条', [call('show_answer_card', { qaId: FULL })]);
+  assert.equal(byFull.result.status, 'ok');
+  assert.deepEqual(byFull.tools, [{ name: 'show_answer_card', id: FULL }]);
+
+  // Ambiguous prefix from history must still be rejected
+  const byAmbiguous = await runFollowUp('说说歧义那条', [call('show_answer_card', { qaId: '085fcb55' }), call('show_answer_card', { qaId: AMB_A })]);
+  assert.deepEqual(byAmbiguous.tools, []);
+
+  // A public id pasted only in user messages (turn 1 question or current turn) must be rejected
+  const userPasted = await runFollowUp('帮我看下 /qa/qa00000009', [call('show_answer_card', { qaId: 'qa00000009' })]);
+  assert.deepEqual(userPasted.tools, []);
+
+  // Once FULL is withdrawn from public_qa, even a history link must be rejected
+  store.db.prepare('DELETE FROM public_qa WHERE id=?').run(FULL);
+  const withdrawn = await runFollowUp('再展示一次刚才那条卡片', [call('show_answer_card', { qaId: '28dffdac' }), call('show_answer_card', { qaId: FULL })]);
+  assert.deepEqual(withdrawn.tools, []);
+
+  store.close();
+});
+
+test('#35: scanAnswers handles trailing ASCII punctuation and markdown emphasis without silent misses', async () => {
+  const { store, sql } = openPrefixed();
+  store.db.prepare('INSERT INTO public_qa (id, question, answer, asked_on, url, visitor) VALUES (?,?,?,?,?,1)')
+    .run('qa00000009', '标点测试', '正文', '2026-10-01', '/qa/qa00000009');
+
+  const samples: Array<[string, string, string]> = [
+    ['See /qa/28dffdac.', '28dffdac', FULL],
+    ['重点见 **/qa/28dffdac** 即可', '28dffdac', FULL],
+    [`Full link: /qa/${FULL}.`, FULL, FULL],
+    [`Bold full: **/qa/${FULL}**`, FULL, FULL],
+    ['Underscore __/qa/28dffdac__ here', '28dffdac', FULL],
+    ['参考“/qa/28dffdac”继续', '28dffdac', FULL],
+    ['Legacy id /qa/qa00000009.', 'qa00000009', 'qa00000009'],
+  ];
+  for (const [text, given, expected] of samples) {
+    const events: string[] = [];
+    const session = createCardSession(d1CardChecks(sql, 'all'), c => events.push(c.id));
+    session.scanAnswers(text);
+    const out = await session.call('show_answer_card', { qaId: given });
+    assert.match(out, /卡片已展示/, `${text} => ${out}`);
+    session.commit();
+    assert.deepEqual(events, [expected], text);
+  }
+  store.close();
+});
+
+test('#35: QQ thread follow-up only allowlists assistant answers and never scans raw mixed history', async () => {
+  const { store, sql } = openPrefixed();
+  const QQ = 123456;
+  store.db.prepare('INSERT INTO public_qa (id, question, answer, asked_on, url, visitor) VALUES (?,?,?,?,?,1)')
+    .run('qa00000009', '用户贴的问答', '正文', '2026-10-01', '/qa/qa00000009');
+  store.db.prepare("INSERT INTO conversation_turns (scope, id, time, question, answer, epoch, outcome) VALUES (?,?,?,?,?,0,'answer')")
+    .run(`private:${QQ}`, 'qq-turn-1', T, '我在 QQ 提问里贴了 /qa/qa00000009', '助手回答引用了 **/qa/28dffdac**。');
+
+  const runQqFollowUp = async (qqMemory: Parameters<typeof edgeChat>[4]['qqMemory'], calls: ReturnType<typeof fauxAssistantMessage>[]) => {
+    const s = script(cards('好的，展开说明。', ...calls));
+    const tools: { name: string; id: string }[] = [];
+    const result = await edgeChat(
+      { userId: 'user-1', qqId: QQ },
+      '继续说一下刚才那条',
+      { delta() {}, replace() {}, tool: c => tools.push({ name: c.name, id: c.id }) },
+      new AbortController().signal,
+      {
+        sql,
+        limits: LIMITS,
+        now: () => NOW + 60_000,
+        cards: true,
+        qqMemory,
+        ask: i => runAgentTurn({ streamFn: s.streamFn, model: s.model, ...i }),
+      },
+      undefined,
+      'qq',
+    );
+    return { result, tools };
+  };
+
+  // d1QqMemory provides recentWithAnswers -> assistant link is allowed, user-pasted link is rejected.
+  const withD1 = await runQqFollowUp(d1QqMemory(sql), [
+    call('show_answer_card', { qaId: '28dffdac' }),
+    call('show_answer_card', { qaId: 'qa00000009' }),
+  ]);
+  assert.equal(withD1.result.status, 'ok');
+  assert.deepEqual(withD1.tools, [{ name: 'show_answer_card', id: FULL }]);
+
+  // A recent()-only QqMemory has no role separation -> raw history must NOT allowlist anything.
+  const recentOnly = await runQqFollowUp(
+    {
+      async recent() { return '问：贴了 /qa/qa00000009\n答：见 /qa/28dffdac'; },
+      async add() {},
+    },
+    [
+      call('show_answer_card', { qaId: '28dffdac' }),
+      call('show_answer_card', { qaId: 'qa00000009' }),
+    ],
+  );
+  assert.equal(recentOnly.result.status, 'ok');
+  assert.deepEqual(recentOnly.tools, []);
+
   store.close();
 });

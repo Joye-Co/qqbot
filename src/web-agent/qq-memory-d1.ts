@@ -24,16 +24,23 @@ async function epochOf(sql: SqlDb, key: string): Promise<number> {
 }
 
 export function d1QqMemory(sql: SqlDb, budget = CONTEXT_BUDGET): QqMemory {
+  const readWindow = async (qqId: number): Promise<{ text: string; answers: string }> => {
+    try {
+      const key = scope(qqId), epoch = await epochOf(sql, key);
+      const all = await sql.prepare(`SELECT count(*) AS n FROM conversation_turns WHERE scope = ? AND epoch = ? AND ${RETAINED}`).bind(key, epoch).first<{ n: number }>();
+      const rows = await sql.prepare(`SELECT time, question, answer FROM conversation_turns WHERE scope = ? AND epoch = ? AND ${RETAINED} ORDER BY time DESC, id DESC LIMIT 200`)
+        .bind(key, epoch).all<{ time: string; question: string; answer: string }>();
+      const { text, selected, pieces } = recentWindow(rows, Number(all?.n ?? 0), budget);
+      if (!selected.length) return { text, answers: '' };
+      const answers = pieces.flatMap(p => p.parts.filter(part => part.role === 'assistant').map(part => part.text)).join('\n');
+      return { text, answers };
+    } catch { return { text: '', answers: '' }; }
+  };
   return {
     async recent(qqId) {
-      try {
-        const key = scope(qqId), epoch = await epochOf(sql, key);
-        const all = await sql.prepare(`SELECT count(*) AS n FROM conversation_turns WHERE scope = ? AND epoch = ? AND ${RETAINED}`).bind(key, epoch).first<{ n: number }>();
-        const rows = await sql.prepare(`SELECT time, question, answer FROM conversation_turns WHERE scope = ? AND epoch = ? AND ${RETAINED} ORDER BY time DESC, id DESC LIMIT 200`)
-          .bind(key, epoch).all<{ time: string; question: string; answer: string }>();
-        return recentWindow(rows, Number(all?.n ?? 0), budget).text;
-      } catch { return ''; }
+      return (await readWindow(qqId)).text;
     },
+    recentWithAnswers: readWindow,
     async latest(qqId) {
       try {
         const rows = await sql.prepare(`SELECT id, time, question, answer FROM conversation_turns WHERE scope = ? AND ${RETAINED} ORDER BY time DESC, id DESC LIMIT 200`)
