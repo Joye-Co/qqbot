@@ -102,8 +102,10 @@ test('types: every backend entry type has a label and its own tint', () => {
 })
 
 test('entries: card fields come from the public DTO', () => {
-  assert.deepEqual(entryCard(entry()), { href: '/a/e1', type: 'method', label: '方法', date: '09-13', stale: false, title: '什么时候该用多 agent？', gist: '能不上就别上。只有三种情况值得拆。', topic: 'Agent 工程' })
-  const loose = entryCard(entry({ topic: null, step: null, stepName: null, mayExpire: true, conclusion: '长'.repeat(200) }))
+  const now = new Date('2026-11-02T08:00:00Z')
+  assert.deepEqual(entryCard(entry(), now), { href: '/a/e1', type: 'method', label: '方法', date: '09-13', stale: false, title: '什么时候该用多 agent？', gist: '能不上就别上。只有三种情况值得拆。', topic: 'Agent 工程' })
+  assert.equal(entryCard(entry(), new Date('2027-01-02T08:00:00Z')).date, '2026-09-13')
+  const loose = entryCard(entry({ topic: null, step: null, stepName: null, mayExpire: true, conclusion: '长'.repeat(200) }), now)
   assert.equal(loose.topic, null)
   assert.equal(loose.stale, true)
   assert.equal([...loose.gist].length, 91)
