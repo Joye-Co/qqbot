@@ -24,6 +24,7 @@ after(async () => { await vite.close() })
 const { createElement } = await import('react')
 const { renderToStaticMarkup } = await import('react-dom/server')
 const { McpPage } = await vite.ssrLoadModule('/src/public/McpPage.tsx') as typeof import('../src/public/McpPage.tsx')
+const { AccountContext } = await vite.ssrLoadModule('/src/public/use-account.ts') as typeof import('../src/public/use-account.ts')
 
 const ENDPOINT = 'https://jiajia.example/mcp'
 const html = renderToStaticMarkup(createElement(McpPage, { endpoint: ENDPOINT }))
@@ -120,4 +121,24 @@ test('Claude Code card carries the .mcp.json snippet (#1611): valid JSON, endpoi
   assert.equal(parsed.mcpServers.jiajia.url, ENDPOINT)
   assert.equal(parsed.mcpServers.jiajia.headers.Authorization, 'Bearer ${JIAJIA_MCP_KEY}')
   assert.ok(plain.includes('"Authorization": "Bearer ${JIAJIA_MCP_KEY}"'))
+})
+
+test('signed-out visitors are sent to /login?next=/mcp#login; signed-in users with mcpKeys stay on /mcp#login', () => {
+  const outHtml = renderToStaticMarkup(createElement(
+    AccountContext.Provider,
+    { value: { state: 'out', loading: false, retry() {} } },
+    createElement(McpPage, { endpoint: ENDPOINT }),
+  ))
+  assert.ok(outHtml.includes('href="/login?next=%2Fmcp%23login"'))
+  assert.ok(outHtml.includes('登录后生成 key'))
+  assert.ok(outHtml.includes('登录后在此生成 key'))
+
+  const inHtml = renderToStaticMarkup(createElement(
+    AccountContext.Provider,
+    { value: { state: 'in', loading: false, retry() {}, me: { id: 'u1', email: 'a@example.org', tier: 'member', features: { mcpKeys: true } } } },
+    createElement(McpPage, { endpoint: ENDPOINT }),
+  ))
+  assert.ok(inHtml.includes('href="#login"'))
+  assert.ok(inHtml.includes('生成 MCP key'))
+  assert.ok(inHtml.includes('href="/account#mcp-keys"'))
 })

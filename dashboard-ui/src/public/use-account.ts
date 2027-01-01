@@ -15,11 +15,11 @@ const listeners = new Set<() => void>()
 export function accountChanged() { revision++; for (const listener of listeners) listener() }
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
 /** Changes whenever accountChanged() runs: for data that the account change can affect (#1303: unbinding revokes MCP keys). */
-export const useAccountRevision = () => useSyncExternalStore(subscribe, () => revision)
+export const useAccountRevision = () => useSyncExternalStore(subscribe, () => revision, () => revision)
 
 export function useAccount() {
   const shared = useContext(AccountContext)
-  const rev = useSyncExternalStore(subscribe, () => revision)
+  const rev = useSyncExternalStore(subscribe, () => revision, () => revision)
   const res = useResource<Record<string, unknown>>(shared ? null : '/api/auth/me', { validate: isObject, revision: rev })
   const status = res.error?.kind === 'http' ? res.error.status : 0
   // Same body must keep the same account object. Workspace onboarding lists `me` as an effect

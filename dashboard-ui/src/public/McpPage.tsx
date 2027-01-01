@@ -4,6 +4,9 @@ import { Button } from '@/components/ui/button'
 import { CopyLabel } from '@/components/site/CopyLabel'
 import { Mascot } from '@/components/site/Mascot'
 import { useCopy } from '@/lib/use-copy'
+import { featureOn } from './account'
+import { McpKeysCard } from './McpKeys'
+import { useAccount } from './use-account'
 import { MCP_CLIENTS, MCP_PAGE, MCP_PATH, SKILL_PAGE, fillEndpoint, mcpLimits, type McpClientGuide } from '../../../gateway/lib/mcp-guide.js'
 
 // #1188: the MCP introduction. The words, the client snippets and the quota numbers come from gateway/lib/mcp-guide.js,
@@ -90,6 +93,14 @@ function SkillSection({ endpoint }: { endpoint: string }) {
 export function McpPage({ endpoint = typeof location === 'undefined' ? MCP_PATH : `${location.origin}${MCP_PATH}` }: { endpoint?: string }) {
   const { what, login, clients, quota, privacy, docs } = MCP_PAGE
   const limits = mcpLimits()
+  const { state, me } = useAccount()
+  const canSelfServe = state === 'in' && featureOn(me, 'mcpKeys')
+  const loginReturnHref = `/login?${new URLSearchParams({ next: `${MCP_PATH}#login` })}`
+  const heroAction = canSelfServe
+    ? { href: '#login', label: '生成 MCP key' }
+    : state === 'out'
+      ? { href: loginReturnHref, label: '登录后生成 key' }
+      : login.action
   return (
     <div className="flex flex-col gap-16">
       <section className="grid items-center gap-8" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(440px, 100%), 1fr))' }}>
@@ -98,7 +109,7 @@ export function McpPage({ endpoint = typeof location === 'undefined' ? MCP_PATH 
           <h1 className="font-heading text-4xl leading-tight sm:text-5xl">{MCP_PAGE.h1}</h1>
           <p className="text-lg leading-loose text-muted-foreground">{MCP_PAGE.lead}</p>
           <div className="flex flex-wrap gap-3">
-            <a href={login.action.href} className="flex h-12 items-center gap-2 rounded-2xl bg-primary px-6 text-[15px] font-bold text-primary-foreground no-underline"><KeyRound className="size-4" />{login.action.label}</a>
+            <a href={heroAction.href} className="flex h-12 items-center gap-2 rounded-2xl bg-primary px-6 text-[15px] font-bold text-primary-foreground no-underline"><KeyRound className="size-4" />{heroAction.label}</a>
             <a href="#skill" className="flex h-12 items-center gap-2 rounded-2xl border bg-card px-6 text-[15px] font-bold text-foreground no-underline"><Download className="size-4" />{SKILL_PAGE.title}</a>
             <a href={`${MCP_PATH}#${docs.id}`} className="flex h-12 items-center gap-2 rounded-2xl border bg-card px-6 text-[15px] font-bold text-foreground no-underline"><BookOpen className="size-4" />{docs.title}</a>
           </div>
@@ -116,10 +127,19 @@ export function McpPage({ endpoint = typeof location === 'undefined' ? MCP_PATH 
         </div>
       </section>
 
-      <section id="login" className={`flex scroll-mt-6 flex-col gap-3.5 ${card}`}>
+      <section id="login" className={`flex scroll-mt-6 flex-col gap-4 ${card}`}>
         <div className="flex items-center gap-3"><span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-coral-soft"><KeyRound className="size-5" /></span><h2 className="font-heading text-2xl">{login.title}</h2></div>
         <p className="text-base leading-loose text-muted-foreground">{login.text}</p>
-        <a href={login.action.href} className="flex w-fit items-center gap-1.5 text-sm font-bold text-link no-underline">{login.action.label}<ArrowRight className="size-4" /></a>
+        {canSelfServe ? (
+          <>
+            <McpKeysCard onMcpPage />
+            <a href="/account#mcp-keys" className="flex w-fit items-center gap-1.5 text-sm font-bold text-link no-underline">去账号设置管理已授权应用<ArrowRight className="size-4" /></a>
+          </>
+        ) : state === 'out' ? (
+          <a href={loginReturnHref} className="flex w-fit items-center gap-1.5 text-sm font-bold text-link no-underline">登录后在此生成 key<ArrowRight className="size-4" /></a>
+        ) : (
+          <a href={login.action.href} className="flex w-fit items-center gap-1.5 text-sm font-bold text-link no-underline">{login.action.label}<ArrowRight className="size-4" /></a>
+        )}
       </section>
 
       <section id="clients" className="flex scroll-mt-6 flex-col gap-6">
