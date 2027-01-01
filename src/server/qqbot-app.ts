@@ -6,6 +6,7 @@ import { cliFlag, loadEnvFile } from './env.js';
 import { nodeD1, d1Sql } from '../db/sql.js';
 import { getKv } from '../db/kv-state.js';
 import { openNodeSqlite, applyMigrations } from './sqlite.js';
+import { syncCorpusDirToSqlite } from './corpus-sync.js';
 import { FsR2Bucket } from './fs-r2.js';
 import { createFsAssetsBinding } from './assets.js';
 import { defaultRateLimits } from './rate-limit.js';
@@ -48,6 +49,7 @@ export interface AppServerConfig {
   connectorUrl: string;
   dataDir: string;
   migrationsDir?: string;
+  corpusDir?: string;
   assetsDir?: string;
   env?: Record<string, string | undefined>;
   enableCron?: boolean;
@@ -117,6 +119,16 @@ export async function createAppServer(config: AppServerConfig) {
   const migrated = applyMigrations(db, migrationsDir);
   if (migrated.applied.length) {
     log('sqlite_migrations_applied', { count: migrated.applied.length, applied: migrated.applied });
+  }
+  const corpusSync = syncCorpusDirToSqlite(db, config.corpusDir ?? path.resolve('corpus'));
+  if (!corpusSync.skippedMissing && (corpusSync.inserted || corpusSync.updated || corpusSync.deleted)) {
+    log('corpus_synced', {
+      inserted: corpusSync.inserted,
+      updated: corpusSync.updated,
+      deleted: corpusSync.deleted,
+      skipped: corpusSync.skipped,
+      total: corpusSync.total,
+    });
   }
 
   const d1 = nodeD1(db);

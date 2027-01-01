@@ -647,3 +647,93 @@ test('createAppServer + createConnectorServer end-to-end smoke test on ephemeral
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('createAppServer auto-syncs corpusDir on startup, stays idempotent on restart, and preserves dynamic rows', async () => {
+  const dir = makeTempDir('qqbot-app-corpus-');
+  const corpusDir = path.join(dir, 'corpus');
+  fs.mkdirSync(path.join(corpusDir, 'user-notes'), { recursive: true });
+  fs.writeFileSync(path.join(corpusDir, 'about-bot.md'), '# Bot\n\nv1\n', 'utf8');
+  fs.writeFileSync(path.join(corpusDir, 'user-notes', 'faq.md'), '# FAQ\n\ninitial\n', 'utf8');
+
+  const sharedEnv: Record<string, string> = {
+    ENVIRONMENT: 'staging',
+    CONNECTOR_KEY: 'test-connector-key-0123456789abcdef',
+    ACCOUNT_SECRET: 'test-account-secret-0123456789abcd',
+    ALLOWED_HOSTS: '127.0.0.1',
+  };
+
+  const logs: Array<{ event: string; data: Record<string, unknown> }> = [];
+  let app1: Awaited<ReturnType<typeof createAppServer>> | undefined;
+  let app2: Awaited<ReturnType<typeof createAppServer>> | undefined;
+  try {
+    app1 = await createAppServer({
+      host: '127.0.0.1',
+      port: 0,
+      connectorUrl: 'http://127.0.0.1:1',
+      dataDir: dir,
+      corpusDir,
+      env: sharedEnv,
+      enableCron: false,
+      log: (event, data) => logs.push({ event, data }),
+    });
+
+    const initialSyncLog = logs.find(l => l.event === 'corpus_synced');
+    assert.ok(initialSyncLog);
+    assert.equal(initialSyncLog.data.inserted, 2);
+
+    const sha = (s: string) => crypto.createHash('sha256').update(s, 'utf8').digest('hex');
+    const insert = app1.db.prepare('INSERT INTO group_corpus (key, value, hash, updated_at) VALUES (?, ?, ?, ?)');
+    insert.run('file:cloud-site/blog-keep.md', '# Cloud Keep', sha('# Cloud Keep'), '2026-10-19T00:00:00.000Z');
+    insert.run('file:site/me-blog-keep.md', '# Site Keep', sha('# Site Keep'), '2026-10-19T00:00:00.000Z');
+    insert.run('legacy', '10001', sha('10001'), '2026-10-19T00:00:00.000Z');
+
+    const firstRows = app1.db.prepare('SELECT key, value, updated_at FROM group_corpus ORDER BY key').all() as Array<{
+      key: string;
+      value: string;
+      updated_at: string;
+    }>;
+    assert.deepEqual(firstRows.map(r => r.key), [
+      'file:about-bot.md',
+      'file:cloud-site/blog-keep.md',
+      'file:site/me-blog-keep.md',
+      'file:user-notes/faq.md',
+      'legacy',
+    ]);
+    const initialBotUpdatedAt = firstRows.find(r => r.key === 'file:about-bot.md')?.updated_at;
+
+    await app1.close();
+    app1 = undefined;
+
+    // Restart with unchanged corpusDir: idempotent, preserves dynamic rows and updated_at.
+    logs.length = 0;
+    app2 = await createAppServer({
+      host: '127.0.0.1',
+      port: 0,
+      connectorUrl: 'http://127.0.0.1:1',
+      dataDir: dir,
+      corpusDir,
+      env: sharedEnv,
+      enableCron: false,
+      log: (event, data) => logs.push({ event, data }),
+    });
+
+    assert.equal(logs.some(l => l.event === 'corpus_synced'), false);
+    const secondRows = app2.db.prepare('SELECT key, value, updated_at FROM group_corpus ORDER BY key').all() as Array<{
+      key: string;
+      value: string;
+      updated_at: string;
+    }>;
+    assert.deepEqual(secondRows.map(r => r.key), [
+      'file:about-bot.md',
+      'file:cloud-site/blog-keep.md',
+      'file:site/me-blog-keep.md',
+      'file:user-notes/faq.md',
+      'legacy',
+    ]);
+    assert.equal(secondRows.find(r => r.key === 'file:about-bot.md')?.updated_at, initialBotUpdatedAt);
+  } finally {
+    await app1?.close();
+    await app2?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
