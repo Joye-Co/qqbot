@@ -1,10 +1,10 @@
 import { Fragment } from 'react'
-import { ArrowRight, BookOpen, Download, Gauge, KeyRound, ShieldCheck } from 'lucide-react'
+import { ArrowRight, BookOpen, Download, ExternalLink, Gauge, KeyRound, PlayCircle, ShieldCheck, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CopyLabel } from '@/components/site/CopyLabel'
 import { Mascot } from '@/components/site/Mascot'
 import { useCopy } from '@/lib/use-copy'
-import { MCP_CLIENTS, MCP_PAGE, MCP_PATH, SKILL_PAGE, fillEndpoint, mcpLimits, type McpClientGuide } from '../../../gateway/lib/mcp-guide.js'
+import { MCP_CLIENTS, MCP_PAGE, MCP_PATH, SKILL_PAGE, agentSetupPrompt, fillEndpoint, mcpInstallLinks, mcpLimits, type McpClientGuide } from '../../../gateway/lib/mcp-guide.js'
 
 // #1188: the MCP introduction. The words, the client snippets and the quota numbers come from gateway/lib/mcp-guide.js,
 // the same module the Worker renders the server-side article from (gateway/lib/mcp-intro.js): change them there, not here.
@@ -88,8 +88,10 @@ function SkillSection({ endpoint }: { endpoint: string }) {
 
 /** The /mcp page in the site layout. `endpoint` defaults to this origin's /mcp. */
 export function McpPage({ endpoint = typeof location === 'undefined' ? MCP_PATH : `${location.origin}${MCP_PATH}` }: { endpoint?: string }) {
-  const { what, login, clients, quota, privacy, docs } = MCP_PAGE
+  const { what, login, quickStart, clients, firstRun, quota, privacy, docs } = MCP_PAGE
   const limits = mcpLimits()
+  const installLinks = mcpInstallLinks(endpoint)
+  const setupPrompt = agentSetupPrompt(endpoint)
   return (
     <div className="flex flex-col gap-16">
       <section className="grid items-center gap-8" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(440px, 100%), 1fr))' }}>
@@ -122,6 +124,41 @@ export function McpPage({ endpoint = typeof location === 'undefined' ? MCP_PATH 
         <a href={login.action.href} className="flex w-fit items-center gap-1.5 text-sm font-bold text-link no-underline">{login.action.label}<ArrowRight className="size-4" /></a>
       </section>
 
+      <section id={quickStart.id} className="flex scroll-mt-6 flex-col gap-6">
+        <div className="flex flex-col gap-3">
+          <h2 className="font-heading text-[30px]">{quickStart.title}</h2>
+          <p className="text-[15px] leading-7 text-muted-foreground">{quickStart.lead}</p>
+        </div>
+        <div className={`flex min-w-0 flex-col gap-4 ${card}`}>
+          <h3 className="text-[20px] font-bold">{quickStart.installTitle}</h3>
+          <ul className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))' }}>
+            {installLinks.map(item => (
+              <li key={item.id} className="flex min-w-0 flex-col justify-between gap-2.5 rounded-2xl bg-secondary p-4">
+                <div className="flex flex-col gap-1">
+                  <span className="text-sm font-bold text-foreground">{item.name}</span>
+                  <p className="text-[13px] leading-6 text-muted-foreground">{item.note}</p>
+                </div>
+                <a href={item.href} data-testid={`mcp-install-${item.id}`} className="inline-flex w-fit items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-bold text-primary-foreground no-underline">
+                  <ExternalLink className="size-3.5" />
+                  {item.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className={`flex min-w-0 flex-col gap-3.5 ${card}`}>
+          <div className="flex items-start gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <Sparkles className="size-5 shrink-0 text-primary" />
+              <h3 className="text-[20px] font-bold">{quickStart.promptTitle}</h3>
+            </div>
+            <CopyButton text={setupPrompt} idle="复制提示词" />
+          </div>
+          <p className="text-[15px] leading-7 text-muted-foreground">{quickStart.promptNote}</p>
+          <pre aria-label="Agent 自动配置提示词" className={code(true)}><code>{setupPrompt}</code></pre>
+        </div>
+      </section>
+
       <section id="clients" className="flex scroll-mt-6 flex-col gap-6">
         <div className="flex flex-col gap-3">
           <h2 className="font-heading text-[30px]">{clients.title}</h2>
@@ -136,6 +173,19 @@ export function McpPage({ endpoint = typeof location === 'undefined' ? MCP_PATH 
       </section>
 
       <SkillSection endpoint={endpoint} />
+
+      <section id={firstRun.id} className={`flex scroll-mt-6 flex-col gap-3.5 ${card}`}>
+        <div className="flex items-start gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-sky-soft"><PlayCircle className="size-5" /></span>
+            <h2 className="font-heading text-2xl">{firstRun.title}</h2>
+          </div>
+          <CopyButton text={firstRun.prompt} idle="复制测试句" />
+        </div>
+        <p className="text-[15px] leading-7 text-muted-foreground">{firstRun.lead}</p>
+        <pre aria-label="首次试跑测试提问" className={code(false)}><code>{firstRun.prompt}</code></pre>
+        <p className="text-[15px] leading-7 text-muted-foreground">{withCode(firstRun.expect)}</p>
+      </section>
 
       <section id="quota" className={`flex scroll-mt-6 flex-col gap-4 ${card}`}>
         <div className="flex items-center gap-3"><span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-sky-soft"><Gauge className="size-5" /></span><h2 className="font-heading text-2xl">{quota.title}</h2></div>

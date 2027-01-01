@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import worker from "../worker/index.js";
 import { PLANS, MCP_MINUTE_LIMIT } from "../worker/mcp-quota.js";
-import { MCP_CLIENTS, mcpLlmsLines, mcpMarkdown, mcpToolSummaries, renderMcpIntro } from "../lib/mcp-intro.js";
+import { MCP_CLIENTS, agentSetupPrompt, mcpInstallLinks, mcpLlmsLines, mcpMarkdown, mcpToolSummaries, renderMcpIntro } from "../lib/mcp-intro.js";
 import TOOLS from "../vendor/jiajia-mcp/tools.json" with { type: "json" };
 import { MCP_PAGE } from "../lib/mcp-guide.js";
 import { MCP_PRIVACY_NOTES } from "../lib/mcp-privacy-notes.js";
@@ -327,4 +327,49 @@ test("授权页的化名说法不再把「不足 4 个字符」说成一律不�
   assert.equal(MCP_CONSENT_COPY.read.includes("一律换成化名"), false);
   assert.equal(MCP_CONSENT_COPY.read.includes("不足 4 个字符或是常见英文词的昵称不换"), false);
   assert.match(MCP_CONSENT_COPY.read, /不含英文和数字、两个字及以上的中文昵称会换/);
+});
+
+test("deeplink 一键安装、Agent 自配置 Prompt 与首次试跑从 mcp-guide 导出，且不含硬编码私人域名 (#18)", () => {
+  const endpoint = "https://kb.example/mcp";
+  const links = mcpInstallLinks(endpoint);
+  assert.deepEqual(links.map((item) => item.id), ["cursor", "vscode", "vscode-insiders", "lm-studio"]);
+
+  const cursor = links.find((item) => item.id === "cursor");
+  assert.ok(cursor.href.startsWith("cursor://anysphere.cursor-deeplink/mcp/install?name=jiajia&config="));
+  const cursorConfig = JSON.parse(Buffer.from(decodeURIComponent(new URL(cursor.href).searchParams.get("config")), "base64").toString("utf8"));
+  assert.equal(cursorConfig.url, endpoint);
+  assert.equal(cursorConfig.headers.Authorization, "Bearer ${env:JIAJIA_MCP_KEY}");
+
+  const vscode = links.find((item) => item.id === "vscode");
+  assert.ok(vscode.href.startsWith("vscode:mcp/install?"));
+  const vscodeConfig = JSON.parse(decodeURIComponent(vscode.href.slice("vscode:mcp/install?".length)));
+  assert.deepEqual(vscodeConfig, { name: "jiajia", type: "http", url: endpoint });
+
+  const insiders = links.find((item) => item.id === "vscode-insiders");
+  assert.ok(insiders.href.startsWith("vscode-insiders:mcp/install?"));
+
+  const lm = links.find((item) => item.id === "lm-studio");
+  assert.ok(lm.href.startsWith("lmstudio://add_mcp?name=jiajia&config="));
+  const lmConfig = JSON.parse(Buffer.from(decodeURIComponent(new URL(lm.href).searchParams.get("config")), "base64").toString("utf8"));
+  assert.equal(lmConfig.url, endpoint);
+  assert.equal(lmConfig.headers.Authorization, "Bearer <你的 key>");
+
+  const prompt = agentSetupPrompt(endpoint);
+  assert.ok(prompt.includes(endpoint));
+  assert.ok(prompt.includes("https://kb.example/.well-known/agent-skills/jiajia/SKILL.md"));
+  assert.ok(prompt.includes("JIAJIA_MCP_KEY"));
+  assert.match(prompt, /严禁向我索要明文 key/);
+
+  const html = renderMcpIntro(SHELL, { origin: "https://kb.example" });
+  const md = mcpMarkdown(endpoint);
+  for (const out of [html, md]) {
+    assert.ok(out.includes(MCP_PAGE.quickStart.title));
+    assert.ok(out.includes(MCP_PAGE.quickStart.installTitle));
+    assert.ok(out.includes(MCP_PAGE.quickStart.promptTitle));
+    assert.ok(out.includes(MCP_PAGE.firstRun.title));
+    assert.ok(out.includes(MCP_PAGE.firstRun.prompt));
+    assert.ok(out.includes("cursor://anysphere.cursor-deeplink/mcp/install"));
+    assert.ok(out.includes("vscode:mcp/install?"));
+    assert.doesNotMatch(out, /jiajia\.fun/i, "never hardcode a specific production domain");
+  }
 });

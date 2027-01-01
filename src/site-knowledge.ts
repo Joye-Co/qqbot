@@ -86,6 +86,12 @@ export const SITE_ENTRIES: readonly SiteEntry[] = [
   },
   {
     // 不并进上面的 MCP 条目：那一条已经按 600 字切开（test/site-knowledge-tool.mts）。
+    id: 'mcp-quickstart', title: '夹夹 MCP 一键安装、自配置提示词与首次试跑', paths: ['/mcp'],
+    asks: ['MCP 有一键安装链接吗', '怎么让 agent 自动配置夹夹 MCP', '怎么验证夹夹 MCP 接通了'],
+    body: '/mcp 页面提供「快速接入」与「首次试跑」：Cursor、VS Code、VS Code Insiders 与 LM Studio 可直接点一键安装协议链接（不含明文 key）；也可以复制「让 Agent 自己配置」提示词发给 coding agent，按 OAuth → 环境变量 JIAJIA_MCP_KEY → 占位符的顺序配置并顺带检查 skill 安装；接好后可用页内的「首次试跑」提问验证 search 与读取全文是否通畅。',
+  },
+  {
+    // 不并进上面的 MCP 条目：那一条已经按 600 字切开（test/site-knowledge-tool.mts）。
     id: 'mcp-client', title: 'MCP 认得出哪个客户端', paths: ['/mcp'],
     asks: ['MCP 客户端显示未知怎么办', '怎么让用量认出 Cursor', 'MCP 怎么带客户端标识'],
     body: '用量按接入软件归类，不保存名称原文，也不影响额度。认得出的是每次请求里的 clientInfo 名称（claude-code、Cursor、codex-mcp-client）；没有这项时，请求头 User-Agent 的产品名（Cursor、claude-code、codex-mcp-client）；以及 OAuth 客户端名称（Claude、ChatGPT）。都没有就记为未知。旧版客户端可以在配置的 headers 里加 User-Agent，产品名用上面之一。说明写在 /mcp。',

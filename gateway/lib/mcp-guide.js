@@ -91,6 +91,86 @@ export const SKILL_PAGE = {
 
 export const fillEndpoint = (s, endpoint) => s.replaceAll("{url}", endpoint);
 
+function mcpOrigin(endpoint) {
+  return endpoint.startsWith("http") && endpoint.endsWith(MCP_PATH)
+    ? endpoint.slice(0, -MCP_PATH.length)
+    : "";
+}
+
+function toBase64(text) {
+  const bytes = new TextEncoder().encode(text);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+/** 支持官方 deeplink 协议的客户端一键安装链接。纯数据生成，动态读取 endpoint，不含明文 key。 */
+export function mcpInstallLinks(endpoint) {
+  const cursorConfig = JSON.stringify({
+    url: endpoint,
+    headers: { Authorization: "Bearer ${env:JIAJIA_MCP_KEY}" },
+  });
+  const vscodeConfig = JSON.stringify({
+    name: "jiajia",
+    type: "http",
+    url: endpoint,
+  });
+  const lmStudioConfig = JSON.stringify({
+    url: endpoint,
+    headers: { Authorization: `Bearer ${KEY}` },
+  });
+  return [
+    {
+      id: "cursor",
+      name: "Cursor",
+      label: "在 Cursor 中一键安装",
+      href: `cursor://anysphere.cursor-deeplink/mcp/install?name=jiajia&config=${encodeURIComponent(toBase64(cursorConfig))}`,
+      note: "写入环境变量引用 JIAJIA_MCP_KEY，不含明文 key。",
+    },
+    {
+      id: "vscode",
+      name: "VS Code",
+      label: "在 VS Code 中一键安装",
+      href: `vscode:mcp/install?${encodeURIComponent(vscodeConfig)}`,
+      note: "使用远程 HTTP 端点，支持 OAuth 登录。",
+    },
+    {
+      id: "vscode-insiders",
+      name: "VS Code Insiders",
+      label: "在 VS Code Insiders 中一键安装",
+      href: `vscode-insiders:mcp/install?${encodeURIComponent(vscodeConfig)}`,
+      note: "与 VS Code 相同，拉起 Insiders 版。",
+    },
+    {
+      id: "lm-studio",
+      name: "LM Studio",
+      label: "在 LM Studio 中一键安装",
+      href: `lmstudio://add_mcp?name=jiajia&config=${encodeURIComponent(toBase64(lmStudioConfig))}`,
+      note: "写入占位符，安装后在 LM Studio 内替换为你的 key。",
+    },
+  ];
+}
+
+/** 复制给任意 coding agent 的自动配置提示词：含端点、三级认证降级（不暴露明文 key）与 skill 检查。 */
+export function agentSetupPrompt(endpoint) {
+  const origin = mcpOrigin(endpoint);
+  const skillUrl = `${origin}${SKILL_PAGE.file.path}`;
+  const indexUrl = `${origin}${SKILL_PAGE.index.path}`;
+  return [
+    "请帮我把「夹夹 MCP」接入当前开发环境，并检查 skill 是否已装好：",
+    "",
+    "1. 服务名：jiajia",
+    "2. 传输协议：Streamable HTTP（远程 MCP）",
+    `3. 端点 URL：${endpoint}`,
+    "4. 认证方式（严禁向我索要明文 key）：",
+    "   a. 若当前客户端支持远程 MCP 的 OAuth，直接配置端点 URL，由我自己完成登录授权；",
+    "   b. 若不支持 OAuth 但支持环境变量，配置 Authorization: Bearer 并引用环境变量 JIAJIA_MCP_KEY，完成后提醒我在本地终端设置；",
+    `   c. 若两者都不支持，在配置文件写入占位符 Authorization: Bearer ${KEY}，把文件路径告诉我，由我自己替换（切勿提交到 Git）。`,
+    `5. Skill 检查：若客户端支持 MCP Skills 扩展，连接后检查 skills/list；否则读取 ${skillUrl}（发现索引：${indexUrl}），按当前客户端的规范放进对应的 jiajia/SKILL.md 目录。`,
+    "6. 完成后告诉我改动了哪些文件、下一步如何完成认证，并用一句简单查询验证连接是否可用。",
+  ].join("\n");
+}
+
 /** 账号的额度：每分钟、每天的工具调用次数。 */
 export function mcpLimits() {
   return { perMinute: MCP_MINUTE_LIMIT, perDay: PLANS.free.daily };
@@ -112,6 +192,21 @@ export const MCP_PAGE = {
     title: "怎么接入",
     // #1659：旧协议在 tools/call 上带不了 clientInfo。说清楚认得出什么、认不出时怎么自己带一个产品名。不写额度数字。
     note: "用量按接入软件归类，不保存名称原文，也不影响额度。认得出的是：每次请求里的 clientInfo 名称（claude-code、Cursor、codex-mcp-client）；没有这项时，请求头 User-Agent 的产品名（Cursor、claude-code、codex-mcp-client）；以及 OAuth 客户端名称（Claude、ChatGPT）。都没有就记为未知。旧版客户端可以在配置的 headers 里加 User-Agent，产品名用上面之一。",
+  },
+  quickStart: {
+    id: "quickstart",
+    title: "快速接入",
+    lead: "支持协议链接的客户端可以直接一键安装；也可以把下面的引导提示词发给你的 coding agent 自动配置。",
+    installTitle: "一键安装协议链接",
+    promptTitle: "让 Agent 自己配置",
+    promptNote: "复制下面这段提示词发给 Claude Code、Cursor、Codex 或其他 coding agent。真实 key 绝不发给模型：优先 OAuth 或环境变量 JIAJIA_MCP_KEY，不支持时只写占位符由你自行替换。",
+  },
+  firstRun: {
+    id: "first-run",
+    title: "首次试跑",
+    lead: "接好之后，在新对话里直接发下面这句验证连接：",
+    prompt: "用夹夹 MCP 查一下社区里关于 Agent 工具调用或上下文管理的常见踩坑，给出 2 条带原链接的要点。",
+    expect: "预期返回：agent 会先调用 `search` 获取摘要，再用 `get_answer` 或 `get_discussion` 读全文，最后给出带站内链接的中文回答。如果返回 401 未登录，请检查环境变量 JIAJIA_MCP_KEY 是否生效，或重新完成 OAuth 授权。",
   },
   quota: {
     title: "额度",

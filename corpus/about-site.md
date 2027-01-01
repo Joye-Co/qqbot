@@ -70,6 +70,12 @@
 
 接上夹夹 MCP 之后还要装 skill，它不替代连接，两步都要做。发现索引是 /.well-known/agent-skills/index.json。客户端若支持 Skills 扩展，连上后可以直接 list 这份 skill，内容和发现索引是同一份。各客户端放哪，以及 Claude 网页版和 ChatGPT 上传用的 zip，写在 /mcp 的「装上 skill」。
 
+## 夹夹 MCP 一键安装、自配置提示词与首次试跑
+
+常见问法：MCP 有一键安装链接吗、怎么让 agent 自动配置夹夹 MCP、怎么验证夹夹 MCP 接通了。
+
+/mcp 页面提供「快速接入」与「首次试跑」：Cursor、VS Code、VS Code Insiders 与 LM Studio 可直接点一键安装协议链接（不含明文 key）；也可以复制「让 Agent 自己配置」提示词发给 coding agent，按 OAuth → 环境变量 JIAJIA_MCP_KEY → 占位符的顺序配置并顺带检查 skill 安装；接好后可用页内的「首次试跑」提问验证 search 与读取全文是否通畅。
+
 ## MCP 认得出哪个客户端
 
 常见问法：MCP 客户端显示未知怎么办、怎么让用量认出 Cursor、MCP 怎么带客户端标识。
