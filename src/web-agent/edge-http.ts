@@ -348,9 +348,18 @@ async function chat(request: Request, env: EdgeEnv, deps: EdgeHttpDeps, host: st
   let writer: WritableStreamDefaultWriter<Uint8Array> | undefined;
   let streamResponse: Response | undefined;
   let tail = Promise.resolve();
+  let resolveResponse!: (res: Response) => void;
+  let settledResponse = false;
+  const finishResponse = (res: Response) => {
+    if (settledResponse) return;
+    settledResponse = true;
+    resolveResponse(res);
+  };
+  const responseReady = new Promise<Response>(resolve => { resolveResponse = resolve; });
   const enc = new TextEncoder();
   const spent = (): Record<string, string> => guest ? { 'set-cookie': guestCookie() } : {};
-  // Open the stream synchronously so a refusal before any event stays JSON. Writes stay in order.
+  // Open the stream on the first event so pre-stream refusals stay JSON, and resolve chat() immediately
+  // so headers and events flush live while edgeChat() continues. Writes stay in order.
   const event = (name: string, data: unknown) => {
     if (!opened) {
       opened = true;
@@ -360,40 +369,57 @@ async function chat(request: Request, env: EdgeEnv, deps: EdgeHttpDeps, host: st
         status: 200,
         headers: { ...spent(), 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' },
       });
+      finishResponse(streamResponse);
     }
     const bytes = enc.encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
-    tail = tail.then(() => writer!.write(bytes));
+    tail = tail.then(() => writer!.write(bytes)).catch(() => {});
     return tail;
   };
-  const result = await edgeChat(who, body.message, {
-    delta: text => { void event('delta', { text }); },
-    replace: text => { void event('replace', { text }); },
-    status: phase => { void event('status', { phase }); },
-    tool: call => { void event('tool', call); },
-  }, request.signal, {
-    sql, ask, limits, now, visitorScope, qqMemory: qqMemoryOf(deps, sql), profileFor: webProfile(env, sql, now), ...(body.turnId ? { turnId: body.turnId } : {}), ...(deps.cards ? { cards: true } : {}),
-  }, body.context, body.threadId, body.sources);
-  const turnLog = deps.turnLog ?? (env.AGENT_LOG_BUCKET ? r2TurnLog(env.AGENT_LOG_BUCKET) : undefined);
-  const logged = 'log' in result ? result.log : undefined;
-  const traced = { target: tracesOf(env, deps), waitUntil: deps.waitUntil };
-  if (!opened && result.status !== 'ok') {
-    await writeTurnLog(turnLog, logged, sql, traced);
-    const mapped = CHAT_ERROR[result.status];
-    const error = result.status === 'quota' ? (guest ? '今天的免费提问已经用完了，登录后可以继续问' : '今天的网页夹夹次数已用完，明天再来') : mapped.error;
-    const cookieHeader = result.status === 'aborted' || result.status === 'failed' || result.status === 'timeout' ? spent() : {};
-    return reply(mapped.status, { error, code: guest && result.status === 'quota' ? 'login' : result.status }, cookieHeader);
-  }
-  if (result.status === 'ok') {
-    const remaining = guest ? 0 : await quotaRemaining(sql, who, limits, now());
-    event('done', { text: result.text, remaining, ...(result.threadId ? { threadId: result.threadId } : {}), retrieved: result.retrieved, ...('fixed' in result && result.fixed ? { fixed: true } : { turnId: result.turnId }), ...(result.cited ? { cited: result.cited } : {}) });
-    if (result.threadId && !guest && 'userId' in who) {
-      try { await markRead(sql, who.userId, result.threadId, result.at); } catch { /* the answer was delivered */ }
+  const work = (async () => {
+    const turnLog = deps.turnLog ?? (env.AGENT_LOG_BUCKET ? r2TurnLog(env.AGENT_LOG_BUCKET) : undefined);
+    const traced = { target: tracesOf(env, deps), waitUntil: deps.waitUntil };
+    try {
+      const result = await edgeChat(who, body.message, {
+        delta: text => { void event('delta', { text }); },
+        replace: text => { void event('replace', { text }); },
+        status: phase => { void event('status', { phase }); },
+        tool: call => { void event('tool', call); },
+      }, request.signal, {
+        sql, ask, limits, now, visitorScope, qqMemory: qqMemoryOf(deps, sql), profileFor: webProfile(env, sql, now), ...(body.turnId ? { turnId: body.turnId } : {}), ...(deps.cards ? { cards: true } : {}),
+      }, body.context, body.threadId, body.sources);
+      const logged = 'log' in result ? result.log : undefined;
+      if (!opened && result.status !== 'ok') {
+        await writeTurnLog(turnLog, logged, sql, traced);
+        const mapped = CHAT_ERROR[result.status];
+        const error = result.status === 'quota' ? (guest ? '今天的免费提问已经用完了，登录后可以继续问' : '今天的网页夹夹次数已用完，明天再来') : mapped.error;
+        const cookieHeader = result.status === 'aborted' || result.status === 'failed' || result.status === 'timeout' ? spent() : {};
+        finishResponse(reply(mapped.status, { error, code: guest && result.status === 'quota' ? 'login' : result.status }, cookieHeader));
+        return;
+      }
+      if (result.status === 'ok') {
+        const remaining = guest ? 0 : await quotaRemaining(sql, who, limits, now());
+        event('done', { text: result.text, remaining, ...(result.threadId ? { threadId: result.threadId } : {}), retrieved: result.retrieved, ...('fixed' in result && result.fixed ? { fixed: true } : { turnId: result.turnId }), ...(result.cited ? { cited: result.cited } : {}) });
+        if (result.threadId && !guest && 'userId' in who) {
+          try { await markRead(sql, who.userId, result.threadId, result.at); } catch { /* the answer was delivered */ }
+        }
+      } else {
+        event('error', { code: result.status, ...('retrieved' in result && typeof result.retrieved === 'number' ? { retrieved: result.retrieved } : {}) });
+      }
+      // The log is written before the stream closes, so the Worker is still running when it lands.
+      tail = tail.then(() => writeTurnLog(turnLog, logged, sql, traced)).catch(() => {}).then(() => writer?.close()).catch(() => {});
+      await tail;
+    } catch {
+      if (!opened) {
+        finishResponse(reply(CHAT_ERROR.failed.status, { error: CHAT_ERROR.failed.error, code: 'failed' }));
+      } else {
+        event('error', { code: 'failed' });
+        tail = tail.then(() => writer?.close()).catch(() => {});
+        await tail;
+      }
     }
-  } else event('error', { code: result.status, ...('retrieved' in result && typeof result.retrieved === 'number' ? { retrieved: result.retrieved } : {}) });
-  // Return the body before awaiting the writes: a full buffer waits for the client to read.
-  // The log is written before the stream closes, so the Worker is still running when it lands.
-  tail = tail.finally(() => writeTurnLog(turnLog, logged, sql, traced)).then(() => writer?.close());
-  return streamResponse ?? reply(502, { error: '夹夹暂时没有回答，请稍后再试' });
+  })();
+  deps.waitUntil?.(work);
+  return responseReady;
 }
 
 async function threads(request: Request, url: URL, host: string, sql: EdgeChatDeps['sql'], who: EdgeViewer, guest: boolean, member: boolean, memory: QqMemory, now: () => number): Promise<Response> {

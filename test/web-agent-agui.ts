@@ -218,3 +218,48 @@ test('forwardedProps.turnId reaches the chat route, so the stop button frees thi
   assert.equal((await frames(bad)).at(-1).code, 'invalid_request');
   store.close();
 });
+
+test('/api/agent/ag-ui streams RUN_STARTED, step and delta frames while ask() is still pending', async () => {
+  const store = open();
+  let releaseAsk!: () => void;
+  const gate = new Promise<void>(resolve => { releaseAsk = resolve; });
+  let askDone = false;
+  const ask = async (input: { hooks: { onStatus(p: 'thinking' | 'search'): void; onText(d: string): void } }) => {
+    input.hooks.onStatus('thinking');
+    input.hooks.onText('流式第一段，');
+    await gate;
+    input.hooks.onText('流式第二段。');
+    askDone = true;
+    return { text: '流式第一段，流式第二段。' };
+  };
+
+  const res = await call(store, input('测试 AG-UI 实时流式'), {}, ask);
+  assert.equal(askDone, false);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type') ?? '', /text\/event-stream/);
+
+  const reader = res.body!.getReader();
+  const dec = new TextDecoder();
+  let raw = '';
+  while (!raw.includes('RUN_STARTED') || !raw.includes('STEP_STARTED') || !raw.includes('流式第一段，')) {
+    const chunk = await reader.read();
+    assert.equal(chunk.done, false);
+    raw += dec.decode(chunk.value, { stream: true });
+  }
+  assert.equal(askDone, false);
+
+  releaseAsk();
+  for (;;) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    raw += dec.decode(chunk.value, { stream: true });
+  }
+  raw += dec.decode();
+  assert.equal(askDone, true);
+  const events = raw.split('\n\n').filter(Boolean).map(f => JSON.parse(f.replace(/^data: /, '')));
+  assert.equal(events[0]?.type, 'RUN_STARTED');
+  assert.ok(events.some(e => e.type === 'STEP_STARTED' && e.stepName === 'thinking'));
+  assert.ok(events.some(e => e.type === 'TEXT_MESSAGE_CONTENT' && e.delta.includes('流式第一段，')));
+  assert.equal(events.at(-1)?.type, 'RUN_FINISHED');
+  store.close();
+});
