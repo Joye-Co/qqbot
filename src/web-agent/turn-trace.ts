@@ -31,6 +31,7 @@ export function webTurnTrace(log: TurnLog): CallTrace {
       turn: log.id, viewer: log.viewer.kind, target: log.target, status: log.status, retrieved: log.retrieved,
       profileFacts: log.profileFacts, kbMiss: log.kbMiss, webSearched: log.webSearched, handback: log.handback,
       webAvailable: log.webAvailable, toolLimited: log.toolLimited, brief: log.brief, model: trace?.model,
+      ...(log.cards?.length ? { cards: log.cards, cardCount: log.cards.length } : {}),
     },
     tags: [WEB_TURN_KIND, log.status, ...(trace?.model ? [trace.model] : []), ...(log.brief ? ['stopped'] : [])],
     ...(failed ? { error: failed } : {}),

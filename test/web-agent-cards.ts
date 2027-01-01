@@ -16,6 +16,7 @@ const { edgeChat } = await import('../src/web-agent/edge-chat.js');
 const { handleWebAgent } = await import('../src/web-agent/edge-http.js');
 const { runAgentTurn, webSystem, WEB_SYSTEM } = await import('../src/web-agent/edge-ask.js');
 const { CARD_RULES, CARD_TOOL_NAMES, MAX_CARDS_PER_ANSWER, createCardSession, d1CardChecks } = await import('../src/web-agent/card-tools.js');
+const { webTurnTrace } = await import('../src/web-agent/turn-trace.js');
 const { stripCardToolLeak } = await import('../src/web-agent/edge-output.js');
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
@@ -477,5 +478,55 @@ test('#1683: a card failure copied into the answer is not user-visible', async (
   assert.doesNotMatch(result.text, LEAK);
   assert.match(result.text, /结论如下/);
   assert.match(JSON.stringify(result.log?.trace), /不在本轮检索结果里/);
+  store.close();
+});
+
+const ENTRY_UUID = '550e8400-e29b-41d4-a716-446655440000';
+
+function openWithEntries() {
+  const base = open();
+  base.store.db.prepare(`INSERT INTO entries (id, title, conclusion, points, type, as_of, may_expire, status, featured, created_at, updated_at)
+    VALUES (?, ?, ?, ?, 'method', '2026-10-10', 0, 'published', 1, ?, ?)`).run(
+    ENTRY_UUID,
+    '混合检索起步方案',
+    '优先上词面加向量双路召回与 RRF 融合。',
+    JSON.stringify(['保留词面检索', '使用 RRF 融合']),
+    T,
+    T,
+  );
+  base.store.db.prepare('INSERT INTO entries_fts (entry_id, body) VALUES (?, ?)').run(ENTRY_UUID, '混合检索起步方案\n优先上词面加向量双路召回与 RRF 融合');
+  base.store.db.prepare(`INSERT INTO entries (id, title, conclusion, points, type, as_of, may_expire, status, featured, created_at, updated_at)
+    VALUES ('draft-entry', '草稿条目', '未公开结论', '[]', 'method', '2026-10-10', 0, 'draft', 0, ?, ?)`).run(T, T);
+  return base;
+}
+
+test('show_entry_card: retrieved published entry emits card and records trace attribution; unretrieved or unpublished entries are refused', async () => {
+  const { store, sql } = openWithEntries();
+  const checks = d1CardChecks(sql, 'featured');
+  const emitted: { name: string; id: string }[] = [];
+  const session = createCardSession(checks, c => emitted.push({ name: c.name, id: c.id }));
+
+  assert.match(await session.call('show_entry_card', { entryId: ENTRY_UUID }), /不在本轮检索结果里/);
+  session.allowEntries([ENTRY_UUID, 'draft-entry']);
+  assert.match(await session.call('show_entry_card', { entryId: 'draft-entry' }), /不是公开的/);
+  assert.match(await session.call('show_entry_card', { entryId: `/a/${ENTRY_UUID}-hybrid` }), /卡片已展示/);
+  assert.match(await session.call('show_entry_card', { entryId: `e:${ENTRY_UUID}` }), /已经展示过/);
+  session.commit();
+  assert.deepEqual(emitted, [{ name: 'show_entry_card', id: ENTRY_UUID }]);
+  assert.deepEqual(session.shownCards(), [{ name: 'show_entry_card', id: ENTRY_UUID }]);
+
+  // End-to-end turn: entry hit allows show_entry_card and writes cards to TurnLog & webTurnTrace metadata.
+  const s = script(cards(`结论见 /entries?id=${ENTRY_UUID}`, call('show_entry_card', { entryId: ENTRY_UUID })));
+  const tools: { name: string; id: string }[] = [];
+  const result = await edgeChat({ userId: 'user-1' }, '混合检索起步方案', { delta() {}, replace() {}, tool: c => tools.push({ name: c.name, id: c.id }) }, new AbortController().signal, {
+    sql, limits: LIMITS, now: () => NOW, cards: true,
+    ask: i => runAgentTurn({ streamFn: s.streamFn, model: s.model, ...i }),
+  });
+  assert.equal(result.status, 'ok');
+  assert.deepEqual(tools, [{ name: 'show_entry_card', id: ENTRY_UUID }]);
+  assert.deepEqual(result.log?.cards, [{ name: 'show_entry_card', id: ENTRY_UUID }]);
+  const trace = webTurnTrace(result.log!);
+  assert.deepEqual(trace.metadata?.cards, [{ name: 'show_entry_card', id: ENTRY_UUID }]);
+  assert.equal(trace.metadata?.cardCount, 1);
   store.close();
 });

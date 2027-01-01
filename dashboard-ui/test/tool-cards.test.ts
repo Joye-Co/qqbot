@@ -7,7 +7,7 @@ import path from 'node:path'
 import { Window } from 'happy-dom'
 import type { ViteDevServer } from 'vite'
 import { createTestServer } from './vite-test-server.ts'
-import { CARD_ID, MAX_CARDS, parseCardArgs, SHOW_ANSWER_CARD, SHOW_TOPIC_CARD } from '../src/public/generative/card-tools.ts'
+import { CARD_ID, MAX_CARDS, parseCardArgs, SHOW_ANSWER_CARD, SHOW_ENTRY_CARD, SHOW_TOPIC_CARD } from '../src/public/generative/card-tools.ts'
 import { initialRun, reduceAguiEvent, type Activity } from '../src/public/agui/reducer.ts'
 import type { AguiEvent } from '../src/public/agui/events.ts'
 
@@ -55,6 +55,7 @@ const vite: ViteDevServer = await createTestServer({ configFile: path.join(impor
 after(() => vite.close())
 const { act, createElement } = await import('react')
 const { createRoot } = await import('react-dom/client')
+const entryMod = await vite.ssrLoadModule('/src/public/generative/entry-card.ts') as typeof import('../src/public/generative/entry-card.ts')
 const answer = await vite.ssrLoadModule('/src/public/generative/answer-card.ts') as typeof import('../src/public/generative/answer-card.ts')
 const topic = await vite.ssrLoadModule('/src/public/generative/topic-card.ts') as typeof import('../src/public/generative/topic-card.ts')
 const { ActivityCards } = await vite.ssrLoadModule('/src/public/agui/RunView.tsx') as typeof import('../src/public/agui/RunView.tsx')
@@ -84,18 +85,22 @@ const reset = () => { conversations = [qa()]; topics = [TOPIC]; entries = [entry
 describe('tool contract (same as src/web-agent/card-tools.ts)', () => {
   test('names, argument names, the id rule and the cap match the server', () => {
     const server = fs.readFileSync(path.join(import.meta.dirname, '../../src/web-agent/card-tools.ts'), 'utf8')
+    assert.match(server, /show_entry_card: \{ arg: 'entryId'/)
     assert.match(server, /show_answer_card: \{ arg: 'qaId'/)
     assert.match(server, /show_topic_card: \{ arg: 'topicId'/)
     assert.ok(server.includes(`PUBLIC_CARD_ID = ${CARD_ID}`), 'the id rule is the same regular expression')
     assert.ok(server.includes(`MAX_CARDS_PER_ANSWER = ${MAX_CARDS}`))
   })
   test('exactly the tool\'s own key with a public id, as an object or streamed JSON', () => {
+    assert.deepEqual(parseCardArgs(SHOW_ENTRY_CARD, { entryId: 'e1' }), { entryId: 'e1' })
+    assert.deepEqual(parseCardArgs(SHOW_ENTRY_CARD, '{"entryId":"550e8400-e29b-41d4-a716-446655440000"}'), { entryId: '550e8400-e29b-41d4-a716-446655440000' })
     assert.deepEqual(parseCardArgs(SHOW_ANSWER_CARD, { qaId: QA }), { qaId: QA })
     assert.deepEqual(parseCardArgs(SHOW_ANSWER_CARD, `{"qaId":"${QA}"}`), { qaId: QA })
     assert.deepEqual(parseCardArgs(SHOW_TOPIC_CARD, '{"topicId":"agent-engineering"}'), { topicId: 'agent-engineering' })
     for (const bad of [null, 5, 'x', '{', '[]', '{}', { id: QA }, { slug: 'a' }, { qaId: '' }, { qaId: 1 }, { qaId: '../x' }, { qaId: 'a b' }, { qaId: 'a'.repeat(65) }, { qaId: QA, extra: 1 }, { topicId: 'rag' }]) {
       assert.equal(parseCardArgs(SHOW_ANSWER_CARD, bad), null, JSON.stringify(bad))
     }
+    assert.equal(parseCardArgs(SHOW_ENTRY_CARD, { qaId: QA }), null, 'the other tool\'s argument name is refused')
     assert.equal(parseCardArgs(SHOW_TOPIC_CARD, { qaId: QA }), null, 'the other tool\'s argument name is refused')
   })
 })
@@ -117,10 +122,48 @@ describe('tool call events', () => {
   })
 })
 
+const ENTRY_UUID = '550e8400-e29b-41d4-a716-446655440000'
+
+describe('entry card model', () => {
+  test('conclusion, points, source count, as-of date, mayExpire and redaction', () => {
+    const v = entryMod.entryCardView(entry(ENTRY_UUID, {
+      title: '混合检索起步 联系 a@example.org',
+      conclusion: '优先双路召回，不要拨打 13800138000',
+      points: ['要点一 群号 123456789', '要点二'],
+      asOf: '2026-10-01',
+      mayExpire: true,
+      sourceIds: ['q1', 'q2'],
+      path: `/a/${ENTRY_UUID}-hybrid`,
+    }) as never, new Date('2026-12-23T00:00:00Z'))
+    assert.equal(v.asOf, '10-01')
+    assert.equal(v.mayExpire, true)
+    assert.equal(v.sourceCount, 2)
+    assert.equal(v.sourceNote, '整理自 2 次提问')
+    assert.equal(v.href, `/a/${ENTRY_UUID}-hybrid`)
+    assert.equal(v.sourcesHref, `/a/${ENTRY_UUID}-hybrid#entry-sources`)
+    assert.equal(v.points.length, 2)
+    assert.doesNotMatch(JSON.stringify(v), /@|13800138000|123456789/)
+  })
+  test('states: withdrawn, 404/410 or mismatched entry id is empty', () => {
+    const page = (items: unknown[]) => ({ items, total: items.length, page: 1, pageSize: 1 }) as never
+    assert.equal(entryMod.entryCardState('e1', { loading: true }).kind, 'loading')
+    assert.equal(entryMod.entryCardState('e1', { loading: false, data: page([entry('e1')]) }).kind, 'ready')
+    assert.equal(entryMod.entryCardState('e1', { loading: false, data: page([entry('e2')]) }).kind, 'empty')
+    assert.equal(entryMod.entryCardState('e1', { loading: false, data: page([]) }).kind, 'empty')
+    for (const status of [404, 410]) assert.equal(entryMod.entryCardState('e1', { loading: false, error: { kind: 'http', status } }).kind, 'empty')
+    assert.equal(entryMod.entryCardState('e1', { loading: false, error: { kind: 'http', status: 503 } }).kind, 'error')
+  })
+})
+
 describe('answer card model', () => {
-  test('question as title, the start of the answer as summary, the canonical /qa/ link', () => {
+  test('question as title, the start of the answer as summary, the canonical /qa/ link and redacted context', () => {
     const v = answer.answerCardView(qa() as never)
-    assert.deepEqual(v, { id: QA, title: 'RAG 怎么切块', summary: '先按语义切，再看召回。', href: `/qa/${QA.slice(0, 8)}-rag-chunking`, date: '2026-10-01', topic: 'RAG' })
+    assert.deepEqual(v, { id: QA, title: 'RAG 怎么切块', summary: '先按语义切，再看召回。', href: `/qa/${QA.slice(0, 8)}-rag-chunking`, date: '2026-10-01', topic: 'RAG', context: [] })
+    const withCtx = answer.answerCardView(qa({ context: [msg('user', '前情：联系 a@example.org 13800138000'), msg('bot', '上轮建议先看切块')] }) as never)
+    assert.equal(withCtx.context.length, 2)
+    assert.equal(withCtx.context[0].role, 'user')
+    assert.equal(withCtx.context[1].speaker, '夹夹')
+    assert.doesNotMatch(withCtx.context[0].text, /@|13800138000/)
     assert.equal(answer.answerCardView(qa({ path: undefined }) as never).href, `/qa/${QA}`)
     assert.equal(answer.answerCardView(qa({ path: 'https://evil.example/qa/x' }) as never).href, `/qa/${QA}`)
   })
@@ -143,11 +186,24 @@ describe('answer card model', () => {
 })
 
 describe('topic card model', () => {
-  test('the topic is found by its id; text is redacted', () => {
+  test('the topic is found by its id; text is redacted; learning steps mark first active step as start', () => {
     assert.equal(topic.findTopic([TOPIC] as never, 'agent-engineering')?.name, 'Agent 工程')
     assert.equal(topic.findTopic([TOPIC] as never, 'agent'), null)
-    const model = topic.topicCardModel({ ...TOPIC, name: 'Agent 联系 a@b.example', intro: '加我 13800138000 或 QQ号 123456789，编号 98765' } as never, [entry('e1', { title: '写信 x@y.example', conclusion: '手机 13912345678 群号 1234567' })] as never)
+    const model = topic.topicCardModel({
+      ...TOPIC,
+      name: 'Agent 联系 a@b.example',
+      intro: '加我 13800138000 或 QQ号 123456789，编号 98765',
+      steps: [
+        { index: 0, name: '筹备中', slug: 'prep', count: 0 },
+        { index: 1, name: '工具护栏 123456789', slug: 'tools', count: 5 },
+        { index: 2, name: '线上评估', slug: 'eval', count: 3 },
+      ],
+    } as never, [entry('e1', { title: '写信 x@y.example', conclusion: '手机 13912345678 群号 1234567' })] as never)
     assert.doesNotMatch(JSON.stringify(model), /@|13800138000|13912345678|123456789|98765|1234567/)
+    assert.equal(model.startStep?.index, 1)
+    assert.equal(model.startStep?.href, '/topics/agent-engineering/tools')
+    assert.equal(model.steps[0].href, null)
+    assert.equal(model.steps[1].isStart, true)
   })
 })
 
@@ -197,9 +253,74 @@ describe('cards in the page', { concurrency: 1 }, () => {
     unmount = await render(cards(call('t1', SHOW_TOPIC_CARD, { topicId: 'agent-engineering' })), () => text().includes('还没有'))
     assert.match(text(), /还没有公开答案/); await unmount()
   })
-  test('a fake AG-UI stream: both cards appear, in order, after their END; bad calls draw nothing', async () => {
+  test('entry card: conclusion, points collapse/expand, source link, as-of date and stale badge, read fresh each time', async () => {
+    reset()
+    entries = [entry(ENTRY_UUID, {
+      title: '混合检索起步方案',
+      conclusion: '优先双路召回与 RRF 融合。',
+      points: ['要点一', '要点二', '要点三', '要点四'],
+      sourceIds: ['q1', 'q2', 'q3'],
+      asOf: '2026-10-15',
+      mayExpire: true,
+      path: `/a/${ENTRY_UUID}-hybrid`,
+    })]
+    const unmount = await render(cards(call('e1', SHOW_ENTRY_CARD, { entryId: ENTRY_UUID })), has(`a[href="/a/${ENTRY_UUID}-hybrid"]`))
+    try {
+      assert.match(text(), /混合检索起步方案/)
+      assert.match(text(), /优先双路召回与 RRF 融合/)
+      assert.match(text(), /要点三/)
+      assert.doesNotMatch(text(), /要点四/)
+      assert.match(text(), /整理自 3 次提问/)
+      assert.match(text(), /可能过期/)
+      assert.ok(document.querySelector(`a[href="/a/${ENTRY_UUID}-hybrid#entry-sources"]`))
+      const expandBtn = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('展开剩余 1 条要点'))!
+      await act(async () => { expandBtn.dispatchEvent(new win.MouseEvent('click', { bubbles: true }) as never) })
+      assert.match(text(), /要点四/)
+      assert.deepEqual(requests, [{ url: `/api/public/entries?id=${ENTRY_UUID}`, cache: 'no-store' }])
+    } finally {
+      await unmount()
+    }
+  })
+  test('answer card: prior context stays collapsed by default and expands on click', async () => {
+    reset()
+    conversations = [qa({ context: [msg('user', '之前问过旧文档排在前面'), msg('bot', '可以先看 RRF 融合')] })]
+    const unmount = await render(cards(call('c1', SHOW_ANSWER_CARD, { qaId: QA })), has('a[href^="/qa/"]'))
+    assert.match(text(), /展开当时提问的上文（2 条）/)
+    assert.doesNotMatch(text(), /之前问过旧文档排在前面/)
+    const toggle = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('展开当时提问的上文'))!
+    await act(async () => { toggle.dispatchEvent(new win.MouseEvent('click', { bubbles: true }) as never) })
+    assert.match(text(), /之前问过旧文档排在前面/)
+    assert.match(text(), /收起当时提问的上文（2 条）/)
+    await unmount()
+  })
+  test('topic card with learning steps: marks starting step, collapses long paths, and skips extra /api/public/entries request', async () => {
+    reset()
+    topics = [{
+      ...TOPIC,
+      steps: [
+        { index: 0, name: '文档切分', slug: 'chunking', count: 5 },
+        { index: 1, name: '混合召回', slug: 'hybrid', count: 6 },
+        { index: 2, name: '重排与降级', slug: 'rerank', count: 4 },
+        { index: 3, name: '线上评测', slug: 'eval', count: 3 },
+        { index: 4, name: '灰度回归', slug: 'rollout', count: 2 },
+      ],
+    }]
+    const unmount = await render(cards(call('t1', SHOW_TOPIC_CARD, { topicId: 'agent-engineering' })), has('a[href="/topics/agent-engineering/chunking"]'))
+    assert.match(text(), /从这里开始/)
+    assert.match(text(), /从第 1 步开始/)
+    assert.doesNotMatch(text(), /灰度回归/)
+    assert.equal(requests.some(r => r.url.startsWith('/api/public/entries')), false)
+    const more = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('展开全部 5 个步骤'))!
+    await act(async () => { more.dispatchEvent(new win.MouseEvent('click', { bubbles: true }) as never) })
+    assert.match(text(), /灰度回归/)
+    await unmount()
+  })
+  test('a fake AG-UI stream: all three cards appear, in order, after their END; bad calls draw nothing', async () => {
     reset()
     const events: AguiEvent[] = [
+      { type: 'TOOL_CALL_START', toolCallId: 'e', toolCallName: 'show_entry_card' },
+      { type: 'TOOL_CALL_ARGS', toolCallId: 'e', delta: '{"entryId":"e1"}' },
+      { type: 'TOOL_CALL_END', toolCallId: 'e' },
       { type: 'TOOL_CALL_START', toolCallId: 'x', toolCallName: 'show_answer_card' },
       { type: 'TOOL_CALL_ARGS', toolCallId: 'x', delta: `{"qaId":"${QA}"}` },
       { type: 'TOOL_CALL_END', toolCallId: 'x' },
@@ -210,9 +331,9 @@ describe('cards in the page', { concurrency: 1 }, () => {
       { type: 'TOOL_CALL_ARGS', toolCallId: 'z', delta: '{"qaId":"../etc"}' },
       { type: 'TOOL_CALL_END', toolCallId: 'z' },
     ]
-    const unmount = await render(createElement(ActivityCards, { activities: activities(events) }), () => document.querySelectorAll('a').length >= 5)
+    const unmount = await render(createElement(ActivityCards, { activities: activities(events) }), () => document.querySelectorAll('[role="group"]').length >= 3 && document.querySelectorAll('a').length >= 6)
     const groups = [...document.querySelectorAll('[role="group"]')].map(g => g.getAttribute('aria-label'))
-    assert.deepEqual(groups.map(l => l?.split('：')[0]), ['答案', '话题'])
+    assert.deepEqual(groups.map(l => l?.split('：')[0]), ['条目', '答案', '话题'])
     await unmount()
     const none = await render(createElement(ActivityCards, { activities: [] }))
     assert.equal(document.body.textContent, ''); await none()
@@ -222,6 +343,7 @@ describe('cards in the page', { concurrency: 1 }, () => {
 describe('first screen', () => {
   test('each card is its own lazy chunk', () => {
     const view = fs.readFileSync(path.join(import.meta.dirname, '../src/public/agui/RunView.tsx'), 'utf8')
+    assert.match(view, /lazy\(\(\) => import\('\.\.\/generative\/EntryCard'\)\)/)
     assert.match(view, /lazy\(\(\) => import\('\.\.\/generative\/AnswerCard'\)\)/)
     assert.match(view, /lazy\(\(\) => import\('\.\.\/generative\/TopicCard'\)\)/)
   })

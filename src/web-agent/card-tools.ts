@@ -1,20 +1,20 @@
 import { Type } from '@earendil-works/pi-ai';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
+import { legacyEntryId, parseEntryPermalink } from '../../gateway/lib/entry-permalink.js';
 import { hexPrefixUpper } from '../../gateway/lib/id-prefix.js';
 import { legacyQaPathId, parseQaPermalink } from '../../gateway/lib/qa-permalink.js';
 import type { SqlDb } from '../db/sql.js';
-import { pageQa } from './edge-threads.js';
+import { pageEntry, pageQa } from './edge-threads.js';
 
 /**
- * #1546: the two Generative UI card tools the web 问夹夹 can call (#1389). A tool only checks that the
- * id is public and reports a call to the host;
- * it fetches no data and writes nothing. The front end loads the card from the public id. The tools exist
- * only when the host turns cards on (the AG-UI path, i.e. the panel's CopilotKit switch); the QQ channel
- * and the legacy chat path never see them.
+ * The three Generative UI card tools the web 问夹夹 can call. A tool only checks that the id is
+ * public and from this turn's retrieval, then reports a call to the host; it fetches no content
+ * and writes nothing. The front end loads the card from the public id (`no-store`).
  */
 export const CARD_TOOL_SPECS = {
-  show_answer_card: { arg: 'qaId', label: '展示答案卡片', description: '在回答旁展示一条已公开问答的卡片。参数用本轮检索结果里的完整 24 位问答 id，或链接 /qa/ 后面的 8 位以上十六进制前缀。没有明确来源编号时不要调用。回答文字里仍要写出链接。' },
-  show_topic_card: { arg: 'topicId', label: '展示话题卡片', description: '在回答旁展示一个公开话题的卡片。参数是话题的 id（如 backend、frontend 这样的短 id）。只在回答确实提到该话题、且你从检索结果或站内路径里拿到了这个 id 时调用。回答文字里仍要写出链接。' },
+  show_entry_card: { arg: 'entryId', label: '展示条目卡片', description: '在回答旁展示一条整理好的知识条目卡片（结论、要点、来源与截至日期）。参数用本轮检索结果里 【e:<编号>】 中的条目编号，或 /a/、/entries?id= 里的编号。没有明确来源编号时不要调用。回答文字里仍要写出结论和链接。' },
+  show_answer_card: { arg: 'qaId', label: '展示答案卡片', description: '在回答旁展示一条已公开问答的卡片（可展开当时提问的上文）。参数用本轮检索结果里的完整 24 位问答 id，或链接 /qa/ 后面的 8 位以上十六进制前缀。没有明确来源编号时不要调用。回答文字里仍要写出链接。' },
+  show_topic_card: { arg: 'topicId', label: '展示话题卡片', description: '在回答旁展示一个公开话题的卡片（含学习步骤与推荐起点）。参数是话题的 id（如 backend、frontend 这样的短 id）。只在回答确实提到该话题、且你从检索结果或站内路径里拿到了这个 id 时调用。回答文字里仍要写出链接。' },
 } as const;
 export type CardToolName = keyof typeof CARD_TOOL_SPECS;
 export const CARD_TOOL_NAMES = Object.keys(CARD_TOOL_SPECS) as CardToolName[];
@@ -31,13 +31,14 @@ export interface CardCall { name: CardToolName; id: string; toolCallId: string }
  * cards (QQ, legacy chat, switch off) gets no extra text, so its prompt is byte-for-byte the old one.
  */
 export const CARD_RULES = [
-  '卡片工具（show_answer_card、show_topic_card）：回答里引用了本轮检索到的、带公开编号的站内问答时，对这条问答调用 show_answer_card，参数用完整 24 位问答 id 或链接里的十六进制前缀；回答明确讲到某个公开话题、并且拿得到该话题 id 时，调用 show_topic_card。',
-  '这些情况不要调用：没有来源编号；来源是网页或 GitHub 仓库而不是站内问答；编号只是你的猜测或用户贴的；用户只是闲聊。工具要求改用完整 id 时，只用本轮检索结果里的那个 id 再调用一次，不要向用户说明失败。',
-  `一条回答最多展示 ${MAX_CARDS_PER_ANSWER} 张卡片，同一条不要重复调用。调用卡片工具不代替文字：回答里仍照常写结论，并保留站内链接（/qa/<编号>-<短名> 这类路径）；卡片只是附加展示，没有卡片也要回答完整。`,
+  '卡片工具（show_entry_card、show_answer_card、show_topic_card）：回答引用了本轮检索到的知识条目（【e:<编号>】）时，调用 show_entry_card；引用了本轮检索到的带公开编号站内问答（【q:<编号>】）时，调用 show_answer_card（参数用完整 24 位问答 id 或链接里的十六进制前缀）；回答明确讲到某个公开话题、并且拿得到该话题 id 时，调用 show_topic_card。',
+  '这些情况不要调用：没有来源编号；来源是网页或 GitHub 仓库而不是站内知识库；编号只是你的猜测或用户贴的；用户只是闲聊。工具要求改用完整 id 时，只用本轮检索结果里的那个 id 再调用一次，不要向用户说明失败。',
+  `一条回答最多展示 ${MAX_CARDS_PER_ANSWER} 张卡片，同一条不要重复调用。调用卡片工具不代替文字：回答里仍照常写结论，并保留站内链接（/a/<编号>-<短名>、/qa/<编号>-<短名> 这类路径）；卡片只是附加展示，没有卡片也要回答完整。`,
 ].join('\n');
 
 /** What the host knows about public ids. Injected so tests need no D1. */
 export interface CardChecks {
+  entryPublic?(id: string): Promise<boolean>;
   qaPublic(id: string): Promise<boolean>;
   topicPublic(id: string): Promise<boolean>;
   /** 8–23 hex prefix → one public_qa id, `'many'` when the range has two, undefined when none (#1683). */
@@ -89,9 +90,28 @@ function qaCardKey(raw: string): { kind: 'id'; id: string } | { kind: 'prefix'; 
   return undefined;
 }
 
-/** Public ids from D1: a Q&A in `public_qa` (a withdrawn one is gone from it), a top-level folder in `topic_nodes`. */
+/** Entry id, `e:<id>`, `/a/<id>-<短名>`, or `/entries?id=<id>`. */
+function entryCardId(raw: string): string | undefined {
+  let text = raw.trim();
+  if (!text || text.length > 2048) return undefined;
+  const wrapped = /^【\s*e:([^】\s]+)\s*】$/i.exec(text);
+  if (wrapped?.[1]) text = wrapped[1];
+  else if (/^e:/i.test(text)) text = text.slice(2).trim();
+  if (text.startsWith('/a/') || text.startsWith('a/')) {
+    const path = text.startsWith('/') ? text : `/${text}`;
+    return parseEntryPermalink(path)?.id;
+  }
+  if (text.startsWith('/entries?') || text.startsWith('entries?')) {
+    const query = text.slice(text.indexOf('?'));
+    return legacyEntryId('/entries', query);
+  }
+  return PUBLIC_CARD_ID.test(text) ? text : undefined;
+}
+
+/** Public ids from D1: a published entry in `entries`, a Q&A in `public_qa` (a withdrawn one is gone from it), a top-level folder in `topic_nodes`. */
 export function d1CardChecks(sql: SqlDb, scope: 'all' | 'featured'): CardChecks {
   return {
+    entryPublic: async id => !!(await pageEntry(sql, id, scope)),
     qaPublic: async id => !!(await pageQa(sql, id, scope)),
     topicPublic: async id => !!(await sql.prepare('SELECT id FROM topic_nodes WHERE id=? AND parent_id IS NULL').bind(id).first()),
     qaPrefix: prefix => qaIdByPrefix(sql, prefix, scope),
@@ -101,12 +121,16 @@ export function d1CardChecks(sql: SqlDb, scope: 'all' | 'featured'): CardChecks 
 /** Public ids the turn's own retrieval showed the model; a card may only use these (#1546 P3). */
 export interface CardSession {
   call(name: CardToolName, raw: unknown): Promise<string>;
+  /** Record entry ids (`entries.id`) that this turn's retrieval returned. */
+  allowEntries(ids: Iterable<string>): void;
   /** Record answer ids (public_qa ids) that this turn's retrieval returned. */
   allowAnswers(ids: Iterable<string>): void;
   /** Record topic ids that this turn's retrieval returned. */
   allowTopics(ids: Iterable<string>): void;
   /** Scan retrieved text for topic links (`/topics?...=<id>`, `/topics/<id>`) and allow those ids. */
   scanTopics(text: string): void;
+  /** The cards committed with this turn's finished answer, in emit order. */
+  shownCards(): readonly { name: CardToolName; id: string }[];
   /** The turn finished with an answer: send the buffered card events to the host, in order. */
   commit(): void;
   /** The turn failed, timed out or was aborted: drop buffered card events so the front end never gets an orphan card. */
@@ -123,18 +147,33 @@ const TOPIC_LINK = /\/topics?(?:\/|[?&](?:[a-z_]*=[^&\s]*&)*(?:topic|folder|filt
  */
 export function createCardSession(checks: CardChecks, emit: (call: CardCall) => void, max = MAX_CARDS_PER_ANSWER): CardSession {
   const shown = new Set<string>();
+  const entries = new Set<string>();
   const answers = new Set<string>();
   const topics = new Set<string>();
   let pending: CardCall[] = [];
+  const committed: { name: CardToolName; id: string }[] = [];
   let seq = 0;
   let attempts = 0;
+  const allowedEntry = (id: string): string | undefined => {
+    if (entries.has(id)) return id;
+    const lower = id.toLowerCase();
+    for (const known of entries) if (known.toLowerCase() === lower) return known;
+    return undefined;
+  };
   const allowed = (id: string): string | undefined => {
     if (answers.has(id)) return id;
     if (!HEX24.test(id)) return undefined;
     for (const known of answers) if (known.toLowerCase() === id) return known;
     return undefined;
   };
-  const resolveAnswer = async (name: CardToolName, given: string): Promise<{ id: string } | { error: string }> => {
+  const resolveId = async (name: CardToolName, given: string): Promise<{ id: string } | { error: string }> => {
+    if (name === 'show_entry_card') {
+      const id = entryCardId(given);
+      if (!id) return { error: `错误：entryId 不是合法的公开 id，没有展示卡片。${CARD_QUIET}` };
+      const known = allowedEntry(id);
+      if (!known) return { error: `错误：这个条目编号不在本轮检索结果里，没有展示卡片。${CARD_QUIET}` };
+      return { id: known };
+    }
     if (name === 'show_topic_card') {
       if (!PUBLIC_CARD_ID.test(given)) return { error: `错误：topicId 不是合法的公开 id，没有展示卡片。${CARD_QUIET}` };
       if (!topics.has(given)) return { error: `错误：这个话题编号不在本轮检索结果里，没有展示卡片。${CARD_QUIET}` };
@@ -155,10 +194,19 @@ export function createCardSession(checks: CardChecks, emit: (call: CardCall) => 
     return { id: known };
   };
   return {
+    allowEntries(ids) { for (const id of ids) if (typeof id === 'string') entries.add(id); },
     allowAnswers(ids) { for (const id of ids) if (typeof id === 'string') answers.add(id); },
     allowTopics(ids) { for (const id of ids) if (typeof id === 'string') topics.add(id); },
     scanTopics(text) { for (const m of text.matchAll(TOPIC_LINK)) topics.add(m[1]); },
-    commit() { const out = pending; pending = []; for (const c of out) emit(c); },
+    shownCards() { return committed; },
+    commit() {
+      const out = pending;
+      pending = [];
+      for (const c of out) {
+        committed.push({ name: c.name, id: c.id });
+        emit(c);
+      }
+    },
     discard() { pending = []; },
     async call(name, raw) {
       const spec = CARD_TOOL_SPECS[name];
@@ -167,13 +215,22 @@ export function createCardSession(checks: CardChecks, emit: (call: CardCall) => 
       attempts++;
       const given = raw && typeof raw === 'object' ? (raw as Record<string, unknown>)[spec.arg] : undefined;
       if (typeof given !== 'string') return `错误：${spec.arg} 不是合法的公开 id，没有展示卡片。${name === 'show_answer_card' ? CARD_FIX : CARD_QUIET}`;
-      const resolved = await resolveAnswer(name, given);
+      const resolved = await resolveId(name, given);
       if ('error' in resolved) return resolved.error;
       const key = `${name}:${resolved.id}`;
       if (shown.has(key)) return '这张卡片已经展示过了，不需要再调用。';
       let ok = false;
-      try { ok = await (name === 'show_answer_card' ? checks.qaPublic(resolved.id) : checks.topicPublic(resolved.id)); } catch { ok = false; }
-      if (!ok) return `错误：这个${name === 'show_answer_card' ? '问答' : '话题'}不是公开的，或已经撤回，没有展示卡片。${CARD_QUIET}`;
+      try {
+        ok = name === 'show_entry_card'
+          ? (checks.entryPublic ? await checks.entryPublic(resolved.id) : false)
+          : name === 'show_answer_card'
+            ? await checks.qaPublic(resolved.id)
+            : await checks.topicPublic(resolved.id);
+      } catch { ok = false; }
+      if (!ok) {
+        const noun = name === 'show_entry_card' ? '条目' : name === 'show_answer_card' ? '问答' : '话题';
+        return `错误：这个${noun}不是公开的，或已经撤回，没有展示卡片。${CARD_QUIET}`;
+      }
       shown.add(key);
       pending.push({ name, id: resolved.id, toolCallId: `card-${++seq}` });
       return '卡片已展示。回答文字里仍要写出结论和链接。';
@@ -181,7 +238,13 @@ export function createCardSession(checks: CardChecks, emit: (call: CardCall) => 
   };
 }
 
-/** The two tools, bound to a session. They are not wrapped by the per-turn tool-call gate: they fetch nothing. */
+const ARG_DESC: Record<CardToolName, string> = {
+  show_entry_card: '本轮检索结果中的公开条目 id（【e:<编号>】 中的编号，或 /a/、/entries?id= 中的编号）',
+  show_answer_card: '完整 24 位问答 id，或 /qa/ 链接里的 8–23 位十六进制前缀',
+  show_topic_card: '公开话题 id，只含字母、数字、下划线、连字符，最长 64',
+};
+
+/** The card tools, bound to a session. They are not wrapped by the per-turn tool-call gate: they fetch nothing. */
 export function cardTools(session: CardSession): AgentTool<any>[] {
   return CARD_TOOL_NAMES.map(name => {
     const spec = CARD_TOOL_SPECS[name];
@@ -189,7 +252,7 @@ export function cardTools(session: CardSession): AgentTool<any>[] {
       name,
       label: spec.label,
       description: spec.description,
-      parameters: Type.Object({ [spec.arg]: Type.String({ description: name === 'show_answer_card' ? '完整 24 位问答 id，或 /qa/ 链接里的 8–23 位十六进制前缀' : '公开 id，只含字母、数字、下划线、连字符，最长 64' }) }, { additionalProperties: false }),
+      parameters: Type.Object({ [spec.arg]: Type.String({ description: ARG_DESC[name] }) }, { additionalProperties: false }),
       async execute(_id: string, params: unknown) { return { content: [{ type: 'text', text: await session.call(name, params) }], details: {} }; },
     } as AgentTool<any>;
   });

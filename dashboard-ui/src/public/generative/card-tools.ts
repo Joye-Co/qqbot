@@ -1,7 +1,8 @@
-// The card tools 问夹夹 can call (#1394, #1395). Names, argument names and the id rule are the backend's
+// The card tools 问夹夹 can call. Names, argument names and the id rule are the backend's
 // (src/web-agent/card-tools.ts): change them there first. Pure, so the parsing is
 // unit-tested; nothing here imports React.
 
+export const SHOW_ENTRY_CARD = 'show_entry_card'
 export const SHOW_ANSWER_CARD = 'show_answer_card'
 export const SHOW_TOPIC_CARD = 'show_topic_card'
 /** Same rule as PUBLIC_CARD_ID on the server: a public id or topic id, nothing that could be a path or a sentence. */
@@ -9,9 +10,17 @@ export const CARD_ID = /^[A-Za-z0-9_-]{1,64}$/
 /** One answer shows at most this many cards; the server enforces the same cap (MAX_CARDS_PER_ANSWER). */
 export const MAX_CARDS = 5
 
-export type CardArgs = { [SHOW_ANSWER_CARD]: { qaId: string }; [SHOW_TOPIC_CARD]: { topicId: string } }
+export type CardArgs = {
+  [SHOW_ENTRY_CARD]: { entryId: string }
+  [SHOW_ANSWER_CARD]: { qaId: string }
+  [SHOW_TOPIC_CARD]: { topicId: string }
+}
 export type CardName = keyof CardArgs
-const ARG: { [K in CardName]: keyof CardArgs[K] } = { [SHOW_ANSWER_CARD]: 'qaId', [SHOW_TOPIC_CARD]: 'topicId' }
+const ARG: { [K in CardName]: keyof CardArgs[K] } = {
+  [SHOW_ENTRY_CARD]: 'entryId',
+  [SHOW_ANSWER_CARD]: 'qaId',
+  [SHOW_TOPIC_CARD]: 'topicId',
+}
 
 export const isCardName = (name: unknown): name is CardName => typeof name === 'string' && Object.hasOwn(ARG, name)
 
