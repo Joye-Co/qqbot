@@ -8,6 +8,7 @@ import { getKv } from '../db/kv-state.js';
 import { openNodeSqlite, applyMigrations } from './sqlite.js';
 import { FsR2Bucket } from './fs-r2.js';
 import { createFsAssetsBinding } from './assets.js';
+import { installEdgeCache } from './edge-cache.js';
 import { defaultRateLimits } from './rate-limit.js';
 import { InFlightTracker, internalHttpFetch, startWebServer } from './http-adapter.js';
 import { CronScheduler } from './cron.js';
@@ -108,6 +109,7 @@ function makeConnectorRouterStub(connectorUrl: string, getConnectorKey: () => st
 }
 
 export async function createAppServer(config: AppServerConfig) {
+  installEdgeCache();
   const rawEnv = config.env ?? process.env;
   const log = config.log ?? ((event, data) => console.log(JSON.stringify({ event, ...data })));
   const dataDir = path.resolve(config.dataDir);

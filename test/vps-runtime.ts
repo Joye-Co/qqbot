@@ -464,10 +464,16 @@ test('createAppServer + createConnectorServer end-to-end smoke test on ephemeral
 
     const publicTopics = await fetch(`http://127.0.0.1:${app.port}/api/public/topics`);
     assert.equal(publicTopics.status, 200);
+    assert.match(publicTopics.headers.get('server-timing') ?? '', /edge-cache;dur=[\d.]+;desc="miss"/);
     const publicBody = await publicTopics.json() as { items: { id: string; name: string }[] };
     assert.deepEqual(publicBody.items.map(t => ({ id: t.id, name: t.name })), [
       { id: 'first-topic', name: '首个话题' },
     ]);
+
+    // globalThis.caches.default is installed by createAppServer: public read cache transitions miss -> hit
+    const publicTopics2 = await fetch(`http://127.0.0.1:${app.port}/api/public/topics`);
+    assert.equal(publicTopics2.status, 200);
+    assert.match(publicTopics2.headers.get('server-timing') ?? '', /edge-cache;dur=[\d.]+;desc="hit"/);
 
     // /internal/group/:id/files routes to GroupAgent (not 401/403/404)
     const groupFilesRes = await internalHttpFetch(`http://127.0.0.1:${app.port}/internal/group/10001/files`, {
