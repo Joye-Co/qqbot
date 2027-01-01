@@ -18,8 +18,8 @@ const { LOCK_TTL_MS, STOPPED_AT, claimLock, releaseLock, renewLock, stopLock } =
 const { SEARCH_SQL, ftsTerm, searchCorpus } = await import('../src/web-agent/edge-search.js');
 const { edgeChat } = await import('../src/web-agent/edge-chat.js');
 const { configuredAsk, runAgentTurn } = await import('../src/web-agent/edge-ask.js');
-const { contextCorpus, formatHits, sourceAppendix: edgeSourceAppendix, visibleHits } = await import('../src/web-agent/edge-search.js');
-const { NO_KNOWLEDGE_MATCH, groundedSources, searchContextSources } = await import('../src/web-agent/grounding.js');
+const { contextCorpus, formatHits, prepareRetrieval, sourceAppendix: edgeSourceAppendix, visibleHits } = await import('../src/web-agent/edge-search.js');
+const { NO_KNOWLEDGE_MATCH, groundedSources, searchContextSources, sourceRelevance } = await import('../src/web-agent/grounding.js');
 const { handleWebAgent } = await import('../src/web-agent/edge-http.js');
 const { USER_COOKIE } = await import('../src/accounts/auth-api.js');
 const worker = (await import('../gateway/worker/index.js')).default;
@@ -48,20 +48,22 @@ function open() {
 const emit = { delta() {}, replace() {}, status() {} };
 const askText = (text: string) => async () => ({ text });
 
-test('trigram search finds the published row, a two-character term does not search, and the SQL has no LIKE', async () => {
+test('trigram search finds the published row, 2-char short terms use bounded indexed fallback, 1-char does not search, and SQL has no LIKE', async () => {
   const { store, sql } = open();
   assert.equal(ftsTerm('夹夹'), undefined);
   assert.equal(ftsTerm(TITLE), TITLE);
   const found = await searchCorpus(sql, TITLE, 'all');
   assert.equal(found.entries[0]?.id, 'entry0001');
   assert.equal(found.qa[0]?.id, 'qa00000001');
-  assert.deepEqual(await searchCorpus(sql, '夹夹', 'all'), { entries: [], qa: [] });
+  const twoChar = await searchCorpus(sql, '夹夹', 'all');
+  assert.equal(twoChar.entries[0]?.id, 'entry0001');
+  assert.equal(twoChar.qa[0]?.id, 'qa00000001');
+  assert.deepEqual(await searchCorpus(sql, '夹', 'all'), { entries: [], qa: [] });
   const visitor = await searchCorpus(sql, '只有登录能看见的标题', 'featured');
   assert.deepEqual(visitor.entries, []);
   const account = await searchCorpus(sql, '只有登录能看见的标题', 'all');
   assert.equal(account.entries[0]?.id, 'entry0002');
-  assert.doesNotMatch(SEARCH_SQL.entries, /\blike\b/i);
-  assert.doesNotMatch(SEARCH_SQL.qa, /\blike\b/i);
+  for (const text of Object.values(SEARCH_SQL)) assert.doesNotMatch(text, /\blike\b/i);
   store.close();
 });
 
@@ -1163,4 +1165,429 @@ test('answer sources list one concrete question and distinguish short titles (#1
   });
   assert.equal(fromSearch.length, 1);
   assert.equal(fromSearch[0]?.url, '/qa/8ff63f48-metabot');
+});
+
+test('#22: unified DF/IDF + relative bm25 search, minimal tokenizer, tiny-corpus edge cases, and N=303 decoupling', async () => {
+  const { tokenizeQuery } = await import('../src/web-agent/edge-search.js');
+
+  // 1. Minimal zero-wordlist tokenizer boundaries.
+  assert.deepEqual(tokenizeQuery('C#12').map(r => [r.raw, r.kind]), [['c#', 'short']]);
+  assert.deepEqual(tokenizeQuery('C++20 C++2023 C/C++').map(r => [r.raw, r.kind]), [['c++', 'fts']]);
+  assert.deepEqual(tokenizeQuery('C++ C# F# G++ A+').map(r => [r.raw, r.kind]), [
+    ['c++', 'fts'], ['c#', 'short'], ['f#', 'short'], ['g++', 'fts'], ['a+', 'short'],
+  ]);
+  assert.deepEqual(tokenizeQuery('Q&A+讨论 AT&T').map(r => [r.raw, r.kind]), [['q&a', 'fts'], ['讨论', 'short'], ['at&t', 'fts']]);
+  assert.deepEqual(tokenizeQuery('## 教育背景\n### 项目经历').map(r => [r.raw, r.kind]), [['教育背景', 'fts'], ['项目经历', 'fts']]);
+  assert.deepEqual(tokenizeQuery('### +++ a+b x+1'), []);
+  assert.deepEqual(tokenizeQuery('React+Vue AI+教育').map(r => [r.raw, r.kind]), [
+    ['react', 'fts'], ['vue', 'fts'], ['ai', 'short'], ['教育', 'short'],
+  ]);
+  assert.deepEqual(tokenizeQuery('2026-11 周报').map(r => [r.raw, r.kind, !!r.numeric]), [
+    ['2026', 'fts', true], ['周报', 'short', false],
+  ]);
+  assert.deepEqual(tokenizeQuery('1+1等于几').map(r => [r.raw, r.kind]), [['1+1', 'oov'], ['等于几', 'fts']]);
+  assert.deepEqual(tokenizeQuery('2*3').map(r => [r.raw, r.kind]), [['2*3', 'oov']]);
+  assert.deepEqual(tokenizeQuery('(1+2)*3等于几').map(r => [r.raw, r.kind]), [['1+2', 'oov'], ['等于几', 'fts']]);
+  assert.deepEqual(tokenizeQuery('(10 + 20) * 30等于几').map(r => [r.raw, r.kind]), [['10 + 20', 'oov'], ['等于几', 'fts']]);
+  assert.deepEqual(tokenizeQuery('(1+2)*(3+4)').map(r => [r.raw, r.kind]), [['1+2', 'oov'], ['3+4', 'oov']]);
+  assert.deepEqual(tokenizeQuery('10-3? 8 / 2？ 8/2=? 10-3=?').map(r => [r.raw, r.kind]), [['10-3', 'oov'], ['8 / 2', 'oov'], ['8/2=', 'oov'], ['10-3=', 'oov']]);
+  assert.deepEqual(tokenizeQuery('8/2？'), []);
+  assert.deepEqual(tokenizeQuery('985/211？').map(r => [r.raw, r.kind, !!r.numeric]), [['985', 'fts', true], ['211', 'fts', true]]);
+  assert.deepEqual(tokenizeQuery('2026-11？').map(r => [r.raw, r.kind, !!r.numeric]), [['2026', 'fts', true]]);
+  assert.deepEqual(tokenizeQuery('周报 2026-10-20？').map(r => [r.raw, r.kind, !!r.numeric]), [['周报', 'short', false], ['2026', 'fts', true]]);
+  assert.deepEqual(tokenizeQuery('50% 2026 指标').map(r => [r.raw, r.kind, !!r.numeric]), [['2026', 'fts', true], ['指标', 'short', false]]);
+  assert.deepEqual(tokenizeQuery('8080%3A80 2*3D').map(r => [r.raw, r.kind]), [['8080', 'fts'], ['3a80', 'fts'], ['3d', 'short']]);
+  assert.deepEqual(tokenizeQuery('10%3 10 % 3').map(r => [r.raw, r.kind]), [['10%3', 'oov'], ['10 % 3', 'oov']]);
+  assert.deepEqual(tokenizeQuery('工具结果落盘')[0]?.trigrams, ['工具结', '具结果', '结果落', '果落盘']);
+  assert.deepEqual(tokenizeQuery('缓存失效')[0]?.halves, ['缓存', '失效']);
+
+  // 2. Tiny corpora (N = 0, N = 1, N = 4): C#12 eviction regression & #1461 Zorbly miss on N = 4.
+  {
+    const emptyDb = openMigratedDb();
+    assert.deepEqual(await searchCorpus(d1Sql(fakeD1(emptyDb)), '缓存', 'all'), { entries: [], qa: [] });
+    emptyDb.close();
+
+    const tinyDb = openMigratedDb();
+    const tinySql = d1Sql(fakeD1(tinyDb));
+    const put = (id: string, title: string, conclusion: string, ts: string) => {
+      tinyDb.prepare(`INSERT INTO entries (id, title, conclusion, points, type, as_of, may_expire, status, featured, created_at, updated_at) VALUES (?,?,?,'[]','method','2026-10-02',0,'published',1,?,?)`)
+        .run(id, title, conclusion, ts, ts);
+      tinyDb.prepare('INSERT INTO entries_fts (entry_id, body) VALUES (?,?)').run(id, `${title}\n${conclusion}`);
+    };
+    put('entry-csharp', 'C# 与 Unity 工程实践', 'C# 异步编程与 Unity 脚本说明。', '2026-10-01T00:00:00.000Z');
+    // N = 1
+    assert.deepEqual((await searchCorpus(tinySql, 'Unity', 'featured')).entries.map(e => e.id), ['entry-csharp']);
+    assert.deepEqual((await searchCorpus(tinySql, 'C#', 'featured', { mode: 'fast' })).entries.map(e => e.id), ['entry-csharp']);
+    // N = 4: 3 newer '12' entries + product-intro distractors
+    put('entry-12-a', '12月技术周报', '12月产品介绍复盘汇总。', '2026-10-02T00:00:00.000Z');
+    put('entry-12-b', '12条架构规范', '这个产品的产品介绍模板说明。', '2026-10-03T00:00:00.000Z');
+    put('entry-12-c', '12个排查技巧', '常规排查技巧整理。', '2026-10-04T00:00:00.000Z');
+    assert.deepEqual((await searchCorpus(tinySql, 'C#12', 'featured')).entries.map(e => e.id), ['entry-csharp']);
+    assert.deepEqual((await searchCorpus(tinySql, 'C#12', 'featured', { mode: 'fast' })).entries.map(e => e.id), ['entry-csharp']);
+    // N = 4 positive mixed queries (secondary 2-char OOV modifier must not evict a real hit on small corpora).
+    assert.deepEqual((await searchCorpus(tinySql, 'C# 排障', 'featured')).entries.map(e => e.id), ['entry-csharp']);
+    assert.deepEqual((await searchCorpus(tinySql, 'Unity 排障', 'featured')).entries.map(e => e.id), ['entry-csharp']);
+    assert.deepEqual((await searchCorpus(tinySql, 'v2 架构规范', 'featured')).entries.map(e => e.id), ['entry-12-b']);
+    for (const miss of ['Zorbly', 'Zorbly 产品介绍', '星云笔 产品介绍', '能介绍一下 星云笔 这个产品吗', MISS_Q]) {
+      assert.deepEqual(await searchCorpus(tinySql, miss, 'featured'), { entries: [], qa: [] }, `N=4 tool(${miss})`);
+      assert.deepEqual(await searchCorpus(tinySql, miss, 'featured', { mode: 'fast' }), { entries: [], qa: [] }, `N=4 fast(${miss})`);
+    }
+    tinyDb.close();
+  }
+
+  // 3. Positive & negative tool/fast matrix with visitor vs account scope isolation.
+  const { store, sql } = open();
+  const addEntry = (id: string, title: string, conclusion: string, featured: number, ts: string) => {
+    store.db.prepare(`INSERT INTO entries (id, title, conclusion, points, type, as_of, may_expire, status, featured, created_at, updated_at) VALUES (?,?,?,'[]','method','2026-10-02',0,'published',?,?,?)`)
+      .run(id, title, conclusion, featured, ts, ts);
+    store.db.prepare('INSERT INTO entries_fts (entry_id, body) VALUES (?,?)').run(id, `${title}\n${conclusion}`);
+  };
+  const addQa = (id: string, question: string, answer: string, visitor: number, day: string) => {
+    store.db.prepare('INSERT INTO public_qa (id, question, answer, asked_on, url, visitor) VALUES (?,?,?,?,?,?)')
+      .run(id, question, answer, day, `/qa/${id}`, visitor);
+    store.db.prepare('INSERT INTO public_qa_fts (qa_id, body) VALUES (?,?)').run(id, `${question}\n${answer}`);
+  };
+
+  addEntry('entry-cache-pub', '服务端缓存失效策略', '用版本号和短 TTL 控制缓存一致性。', 1, '2026-10-15T03:00:00.000Z');
+  addEntry('entry-cache-priv', '仅登录可见的缓存调优', '登录账号才可见的缓存方案。', 0, '2026-10-15T04:00:00.000Z');
+  addEntry('entry-blog-weak', '前端工程化随笔', '聊聊静态站点前端构建体验。', 1, '2026-10-15T01:00:00.000Z');
+  addEntry('entry-blog-best', '个人博客前端框架推荐', '个人博客前端推荐 Astro 与简洁静态主题。', 1, '2026-10-15T02:00:00.000Z');
+  addEntry('entry-ctx-split', '长对话上下文自动压缩策略', '超长对话触发上下文自动压缩与摘要。', 1, '2026-10-15T05:00:00.000Z');
+  addEntry('entry-ctx-len', '上下文长度限制说明', '模型最大上下文窗口长度限制与截断。', 1, '2026-10-15T05:05:00.000Z');
+  addEntry('entry-react-setup', 'React 项目脚手架配置', 'React 初始化与 React 构建配置步骤。', 1, '2026-10-15T06:00:00.000Z');
+  addEntry('entry-react-cache', 'React 缓存策略实践', 'React 页面数据缓存与失效处理。', 1, '2026-10-15T07:00:00.000Z');
+  addEntry('entry-email-noise', 'Email detail main settings', 'Handle email delivery detail in main handler.', 1, '2026-10-15T08:00:00.000Z');
+  addEntry('entry-ai-real', 'AI 应用工程实践', '构建可靠 AI Agent 的关键要点。', 1, '2026-10-15T09:00:00.000Z');
+  addEntry('entry-csharp', 'C# 与 Unity 工程实践', 'C#12 异步编程与 Unity 脚本架构说明。', 1, '2026-10-15T10:00:00.000Z');
+  addEntry('entry-cpp', 'C++ 内存管理与智能指针', 'C++20 RAII 与 unique_ptr 实战。', 1, '2026-10-15T10:05:00.000Z');
+  addEntry('entry-cpp-bad', 'abc++ 与 c+++ 词法分析边界', '词法器如何区分 abc++ 和 c+++ 运算符，abc++ 示例。', 1, '2026-10-15T10:06:00.000Z');
+  addEntry('entry-c-lang', 'C 语言指针详解', 'C 语言内存布局与结构体对齐。', 1, '2026-10-15T10:10:00.000Z');
+  addEntry('entry-md-noise', '## Markdown 语法教程', '使用 ## 和 ### 编写标题，以及 1+1>2 团队协作。', 1, '2026-10-15T10:15:00.000Z');
+  addEntry('entry-date-noise', '2026年10月20日总结', '10月20日团队复盘（含 10-30 与 8/2），等于几道思考题。', 1, '2026-10-15T10:30:00.000Z');
+  addEntry('entry-hello-noise', '新手欢迎', '你好，欢迎加入技术交流群，谢谢支持。', 1, '2026-10-15T10:32:00.000Z');
+  addEntry('entry-prep-noise', '秋招后端怎么准备', '后端校招算法与八股复习清单。', 1, '2026-10-15T11:00:00.000Z');
+  addEntry('entry-qa-dev-pub', '测开面经汇总', '测试开发（测开）常见面经与自动化框架题。', 1, '2026-10-15T11:05:00.000Z');
+  addEntry('entry-qa-dev-priv', '仅登录可见的测开面经内部版', '测开面经补充记录。', 0, '2026-10-15T11:10:00.000Z');
+  addEntry('entry-2026-noise', '2026年技术规划', '2026年基础架构演进计划。', 1, '2026-10-15T11:15:00.000Z');
+  addEntry('entry-weekly-11', '11月周报汇总', '社区11月周报核心讨论归档。', 1, '2026-10-15T11:20:00.000Z');
+  addEntry('entry-ts-types', 'TypeScript 类型系统详解', 'TypeScript 条件类型与 infer 推导。', 1, '2026-10-15T11:25:00.000Z');
+  addEntry('entry-intro-1', 'Python 入门指南', 'Python 基础入门指南教程。', 1, '2026-10-15T11:30:00.000Z');
+  addEntry('entry-intro-2', 'Rust 入门指南', 'Rust 所有权入门指南步骤。', 1, '2026-10-15T11:35:00.000Z');
+  addEntry('entry-intro-3', 'Go 入门手册', 'Go 并发编程入门。', 1, '2026-10-15T11:40:00.000Z');
+  addEntry('entry-docker-net', 'Docker 容器网络最佳实践', '生产环境容器编排说明。', 1, '2026-10-15T11:42:00.000Z');
+  addEntry('entry-memcached', 'Memcached 内存分配机制', 'Memcached slab 分配与淘汰策略。', 1, '2026-10-15T11:44:00.000Z');
+  addEntry('entry-tool-rec', '开发效率工具推荐清单', '整理几款常用的命令行工具推荐。', 1, '2026-10-15T11:46:00.000Z');
+  addEntry('entry-sys-plan', '分布式系统方案设计', '高可用系统架构方案选型对比。', 1, '2026-10-15T11:48:00.000Z');
+  addEntry('entry-tool-spill', '工具结果如何落盘保存', '大体积工具结果自动落盘与清理策略。', 1, '2026-10-15T12:00:00.000Z');
+  addEntry('entry-profile-edit', '编辑个人画像的方法', '如何修改与清空个人画像事实。', 1, '2026-10-15T12:05:00.000Z');
+  addEntry('entry-worth-split', '本周值得看群内讨论', '每周精选值得看群内技术讨论整理。', 1, '2026-10-15T12:06:00.000Z');
+  addEntry('entry-vec-search', '用向量来做语义检索', '将文档向量化后做语义检索加速。', 1, '2026-10-15T12:08:00.000Z');
+  addEntry('entry-fp-split', '数据库安装教程。另外前端渲染需要优化。', '这是两篇独立文章。', 1, '2026-10-15T12:09:00.000Z');
+  addEntry('entry-prod-intro', '开源产品介绍与对比', '如何写好这个产品的产品介绍文档。', 1, '2026-10-15T12:10:00.000Z');
+  addEntry('entry-aplus-noise', 'A++ 语法说明', '介绍 A++ 语言的宏展开。', 1, '2026-10-15T12:12:00.000Z');
+  addEntry('entry-404', 'HTTP 404 错误排查', '排查 404 路由配置问题。', 1, '2026-10-15T12:14:00.000Z');
+  addEntry('entry-985-211', '985 与 211 校招差异', '讨论 985/211 在秋招简历初筛中的实际影响。', 1, '2026-10-15T12:15:00.000Z');
+  addEntry('entry-2026-kpi', '2026 指标达成率规划', '2026 核心指标拆解与阶段考核方法。', 1, '2026-10-15T12:16:00.000Z');
+  addQa('qa-cache-pub', '缓存击穿怎么处理', '给热点 key 加互斥锁或逻辑过期。', 1, '2026-10-05');
+  addQa('qa-cache-priv', '仅登录可见的缓存排查记录', '账号可见的内部缓存排查步骤。', 0, '2026-10-06');
+  addQa('qa-hello-noise', '你好，请问怎么配置环境', '先安装 Node 24。', 1, '2026-10-07');
+  addQa('qa-prep-noise', '后端校招怎么准备', '先刷高频题再复盘项目。', 1, '2026-10-08');
+  addQa('qa-dev-pub', '测开面经怎么刷', '整理测开常见面经与用例设计。', 1, '2026-10-09');
+  addQa('qa-dev-priv', '内部测开面经整理', '仅登录可见的测开面经细节。', 0, '2026-10-10');
+
+  // Scope isolation on both FTS and bounded 2-char fallback (entries.featured + public_qa.visitor).
+  const visitorShort = await searchCorpus(sql, '缓存', 'featured');
+  assert.equal(visitorShort.entries.some(e => e.id === 'entry-cache-pub'), true);
+  assert.equal(visitorShort.entries.some(e => e.id === 'entry-cache-priv'), false);
+  assert.equal(visitorShort.qa.some(q => q.id === 'qa-cache-pub'), true);
+  assert.equal(visitorShort.qa.some(q => q.id === 'qa-cache-priv'), false);
+  const accountShort = await searchCorpus(sql, '缓存', 'all');
+  assert.equal(accountShort.entries.some(e => e.id === 'entry-cache-priv'), true);
+  assert.equal(accountShort.qa.some(q => q.id === 'qa-cache-priv'), true);
+
+  // Positive tool queries.
+  for (const [query, expectedId, forbiddenId] of [
+    ['C#', 'entry-csharp', 'entry-c-lang'],
+    ['C#12', 'entry-csharp', 'entry-c-lang'],
+    ['C# 排障', 'entry-csharp', 'entry-c-lang'],
+    ['C++', 'entry-cpp', 'entry-cpp-bad'],
+    ['C++20', 'entry-cpp', 'entry-cpp-bad'],
+    ['C++2023', 'entry-cpp', 'entry-cpp-bad'],
+    ['C/C++', 'entry-cpp', 'entry-cpp-bad'],
+    ['ai', 'entry-ai-real', 'entry-email-noise'],
+    ['上下文压缩', 'entry-ctx-split', 'entry-ctx-len'],
+    ['工具结果落盘', 'entry-tool-spill', undefined],
+    ['个人画像编辑', 'entry-profile-edit', undefined],
+    ['值得看的讨论', 'entry-worth-split', undefined],
+    ['Docker 排障', 'entry-docker-net', undefined],
+    ['React 避坑', 'entry-react-setup', undefined],
+    ['React 缓存', 'entry-react-cache', 'entry-cache-pub'],
+    ['Memcached 缓存', 'entry-memcached', 'entry-cache-pub'],
+    ['TypeScript 入门 指南', 'entry-ts-types', 'entry-intro-1'],
+    ['工具 推荐', 'entry-tool-rec', undefined],
+    ['系统 方案', 'entry-sys-plan', undefined],
+    ['静态博客 推荐', 'entry-blog-best', 'entry-blog-weak'],
+    ['怎么准备 测开 面经', 'entry-qa-dev-pub', 'entry-qa-dev-priv'],
+    ['2026-11 周报', 'entry-weekly-11', 'entry-2026-noise'],
+    ['2026-10-20 周报？', 'entry-weekly-11', 'entry-2026-noise'],
+    ['2026年11月 周报', 'entry-weekly-11', 'entry-2026-noise'],
+    ['404', 'entry-404', undefined],
+    ['985/211？', 'entry-985-211', undefined],
+    ['50% 2026 指标', 'entry-2026-kpi', 'entry-2026-noise'],
+    ['缓存失效', 'entry-cache-pub', undefined],
+    ['向量检索', 'entry-vec-search', undefined],
+  ] as const) {
+    const found = await searchCorpus(sql, query, 'featured');
+    assert.equal(found.entries[0]?.id, expectedId, `searchCorpus(${query}) got ${found.entries.map(e => e.id).join(',')}`);
+    if (forbiddenId) assert.equal(found.entries.some(e => e.id === forbiddenId), false, `searchCorpus(${query}) must drop ${forbiddenId}`);
+  }
+  assert.deepEqual((await searchCorpus(sql, 'TypeScript 入门 指南', 'featured')).entries.map(e => e.id), ['entry-ts-types']);
+  assert.equal((await searchCorpus(sql, '怎么准备 测开 面经', 'featured')).qa[0]?.id, 'qa-dev-pub');
+  assert.equal((await searchCorpus(sql, '怎么准备 测开 面经', 'featured')).qa.some(q => q.id === 'qa-dev-priv'), false);
+  // 4-char & 5-char split-compound proximity checks reject cross-sentence false positives.
+  assert.deepEqual((await searchCorpus(sql, '数据优化', 'featured')).entries, []);
+  assert.deepEqual((await searchCorpus(sql, '数据库优化', 'featured')).entries, []);
+  // Exact 6-char hit stays undiluted when strict AND matches.
+  addEntry('entry-tool-spill-exact', '工具结果落盘设计', '严格匹配工具结果落盘条目。', 1, '2026-10-15T12:20:00.000Z');
+  assert.deepEqual((await searchCorpus(sql, '工具结果落盘', 'featured')).entries.map(e => e.id), ['entry-tool-spill-exact']);
+
+  // Negative & noise rejection (both tool & fast modes).
+  for (const noise of [
+    '你好', '谢谢', '1+1', '1+1等于几', '请问 1+1 等于几', '你知道 1+1 等于几吗', '(1+2)*3等于几',
+    '(10 + 20) * 30等于几', '(1+2)*(3+4)', '10 - 3 等于几', '8 / 2 等于几', '8 / 2？', '2^3等于几', '10%3等于几', '10 % 3 等于几', '10-3=?', '8/2=?', '10-3?', '10-3？', '8/2?', '10-3? 等于几',
+    '## 教育背景\n### 项目经历', 'Q&A+讨论', 'A+', 'Zorbly', 'Zorbly 产品介绍', '星云笔 产品介绍', MISS_Q,
+  ]) {
+    assert.deepEqual(await searchCorpus(sql, noise, 'featured'), { entries: [], qa: [] }, `tool(${noise}) must be empty`);
+    assert.deepEqual((await prepareRetrieval(sql, noise, 'featured')).sources, [], `prepareRetrieval(${noise}) must be empty`);
+  }
+  // Percent / date modifiers without arithmetic context still retrieve lexical topics.
+  assert.equal((await searchCorpus(sql, '10-20 复盘', 'featured')).entries[0]?.id, 'entry-date-noise');
+  assert.equal((await searchCorpus(sql, '50% 复盘', 'featured')).entries[0]?.id, 'entry-date-noise');
+  // Q&A+讨论 must also reject an actual A+ doc (never emits a+).
+  addEntry('entry-aplus-real', 'A+ 评分标准与讨论', '绩效 A+ 评分标准与讨论。', 1, '2026-10-15T12:25:00.000Z');
+  assert.deepEqual(await searchCorpus(sql, 'Q&A+讨论', 'featured'), { entries: [], qa: [] });
+  assert.equal((await searchCorpus(sql, 'A+', 'featured')).entries[0]?.id, 'entry-aplus-real');
+
+  // Legacy sourceRelevance compatibility checks (minimal tech-symbol & boundary retention).
+  assert.equal(sourceRelevance('你好', '你好欢迎'), 0);
+  assert.equal(sourceRelevance('ai', 'Email detail main settings'), 0);
+  assert.equal(sourceRelevance('秋招简历投递有什么建议', '这里给你一些通用建议'), 0);
+  assert.equal(sourceRelevance('A+', 'A++ 语法说明'), 0);
+  assert.equal(sourceRelevance('C++', 'abc++ 与 c+++'), 0);
+  assert.equal(sourceRelevance('C#12', '12月周报汇总'), 0);
+  assert.ok(sourceRelevance('C#', 'C#12 新特性总结') >= 0.5);
+  assert.ok(sourceRelevance('C++', 'C++20 协程实战') >= 0.5);
+  store.close();
+
+  // 4. Realistic non-repeating corpus + edgeChat() Turn-0 vs public_knowledge_search decoupling.
+  {
+    const { store: bigStore, sql: bigSql } = open();
+    const put = (id: string, title: string, conclusion: string, ts: string) => {
+      bigStore.db.prepare(`INSERT INTO entries (id, title, conclusion, points, type, as_of, may_expire, status, featured, created_at, updated_at) VALUES (?,?,?,'[]','method','2026-10-02',0,'published',1,?,?)`)
+        .run(id, title, conclusion, ts, ts);
+      bigStore.db.prepare('INSERT INTO entries_fts (entry_id, body) VALUES (?,?)').run(id, `${title}\n${conclusion}`);
+    };
+    const topics = ['分布式事务', '容器镜像瘦身', '异步队列重试', '日志采样策略', '限流降级方案', '连接池调优', '索引覆盖扫描', '灰度发布回滚', '内存泄漏排查', '证书自动续期'];
+    bigStore.db.exec('BEGIN');
+    put('db-repl', '数据库主从复制配置讨论', '高并发写入下的主从延迟观测与切换步骤。', '2026-09-01T00:00:00.000Z');
+    put('prod-doc', '开源产品介绍编写要点', '如何把产品定位、核心场景和对比写清楚。', '2026-09-01T01:00:00.000Z');
+    for (let i = 0; i < 299; i++) {
+      const topic = topics[i % topics.length]!;
+      put(`bg-${i}`, `${topic}实践笔记 ${i}`, `团队在线上环境处理 ${topic} 的经验汇总与排障步骤 ${i}。`, '2026-09-02T00:00:00.000Z');
+    }
+    put('ctx-target-1', 'Agent 上下文压缩实战', '长对话上下文压缩时保留工具结论。', '2026-10-15T10:00:00.000Z');
+    put('ctx-target-2', '长对话上下文压缩策略', '自动摘要与上下文压缩触发阈值。', '2026-10-15T10:05:00.000Z');
+    bigStore.db.exec('COMMIT');
+
+    const verboseQ = '请问一下大家在群里有没有讨论过如何优化上下文压缩';
+    // Long conversational questions stay empty on Turn-0 (no prompt poisoning) and on honest raw search.
+    const verbosePrep = await prepareRetrieval(bigSql, verboseQ, 'featured');
+    assert.deepEqual(verbosePrep.sources, []);
+    assert.equal(verbosePrep.block, '');
+    assert.deepEqual(await searchCorpus(bigSql, verboseQ, 'featured'), { entries: [], qa: [] });
+    // Extracted keywords, dense long compounds, and mixed short+FTS queries hit ctx targets cleanly.
+    for (const okQ of ['上下文压缩', '长对话上下文自动压缩策略', 'v2 上下文压缩']) {
+      assert.ok((await searchCorpus(bigSql, okQ, 'featured')).entries[0]?.id.startsWith('ctx-target-'), `tool(${okQ})`);
+    }
+    // Clean direct query hits BOTH fast Turn-0 and tool modes.
+    assert.ok((await prepareRetrieval(bigSql, '上下文压缩', 'featured')).sources.some(s => s.citeId === 'e:ctx-target-1'));
+    assert.ok((await searchCorpus(bigSql, '上下文压缩', 'featured')).entries.some(e => e.id === 'ctx-target-1'));
+    // Verbose OOV & #1461 distractors stay empty in BOTH tool and fast modes.
+    for (const miss of [
+      'Zorbly 产品介绍', '星云笔 产品介绍', MISS_Q, '能介绍一下量子计算这个产品吗', 'Agent 量子计算退相干',
+      '请问一下大家在群里有没有讨论过如何排查量子计算退相干', '请问一下大家在群里有没有讨论过如何配置火星基地',
+      '请问一下大家在群里有没有讨论过量子计算',
+    ]) {
+      assert.deepEqual(await searchCorpus(bigSql, miss, 'featured'), { entries: [], qa: [] }, `N=303 tool(${miss})`);
+      assert.deepEqual((await prepareRetrieval(bigSql, miss, 'featured')).sources, [], `N=303 fast(${miss})`);
+    }
+
+    // edgeChat() end-to-end (A): direct technical query hits Turn-0 prepareRetrieval without needing a tool call.
+    let directPrompt = '';
+    const directTurn = await edgeChat({ userId: 'user-1' }, '上下文压缩', emit, new AbortController().signal, {
+      sql: bigSql, limits: LIMITS, now: () => NOW,
+      ask: async input => { directPrompt = input.question; return { text: '长对话上下文压缩时保留工具结论。\n【引用】e:ctx-target-1' }; },
+    });
+    assert.equal(directTurn.status, 'ok');
+    assert.match(directPrompt, /【e:ctx-target-1】/);
+    if (directTurn.status === 'ok') {
+      assert.ok(directTurn.retrieved >= 1);
+      assert.match(directTurn.text, /\/entries\?id=ctx-target-1/);
+    }
+
+    // edgeChat() end-to-end (B): verbose conversational query skips Turn-0, model extracts keywords for public_knowledge_search and cites grounded hit.
+    const faux = createFauxCore({ models: [{ id: 'scripted' }] });
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall('public_knowledge_search', { query: '上下文压缩' }), { stopReason: 'toolUse' }),
+      () => fauxAssistantMessage(fauxText('长对话上下文压缩时保留工具结论。')),
+    ]);
+    let turn0Prompt = '';
+    const res = await edgeChat({ userId: 'user-1' }, verboseQ, emit, new AbortController().signal, {
+      sql: bigSql, limits: LIMITS, now: () => NOW,
+      ask: input => {
+        turn0Prompt = input.question;
+        return runAgentTurn({ ...input, streamFn: faux.streamSimple, model: faux.getModel() as any });
+      },
+    });
+    assert.equal(res.status, 'ok');
+    assert.doesNotMatch(turn0Prompt, /【公开检索 DATA/, 'Turn-0 should stay clean for verbose query');
+    if (res.status === 'ok') {
+      assert.equal(res.log?.kbMiss, false);
+      assert.ok(res.retrieved >= 1);
+      assert.match(res.text, /\/entries\?id=ctx-target-1/);
+    }
+
+    // edgeChat() end-to-end (C): #1461 MISS_Q with product-intro doc still triggers kbMiss + web_search.
+    const { ask: missAsk, searched } = missTurn([
+      fauxAssistantMessage(fauxToolCall('public_knowledge_search', { query: 'Zorbly 产品介绍' }), { stopReason: 'toolUse' }),
+      fauxAssistantMessage(fauxToolCall('web_search', { query: 'Zorbly 产品介绍' }), { stopReason: 'toolUse' }),
+      () => fauxAssistantMessage(fauxText('站内没有 Zorbly 资料，网上介绍它是一款笔记工具。')),
+    ], { search: async () => '1. Zorbly 官网\n一款笔记工具\nhttps://zorbly.example' });
+    const missRes = await edgeChat({ userId: 'user-1' }, MISS_Q, emit, new AbortController().signal, {
+      sql: bigSql, limits: LIMITS, now: () => NOW, ask: missAsk,
+    });
+    assert.equal(missRes.status, 'ok');
+    assert.deepEqual(searched, ['Zorbly 产品介绍']);
+    assert.equal((missRes as { log: any }).log.kbMiss, true);
+    assert.equal((missRes as { log: any }).log.webSearched, true);
+
+    bigStore.close();
+  }
+
+  // 5. Robustness regressions: skewed table DF scaling, TF-spam bestBm25 isolation, and multi-short coverage on N=301.
+  {
+    const skewDb = openMigratedDb();
+    const skewSql = d1Sql(fakeD1(skewDb));
+    for (const [id, title, body, ts] of [
+      ['e-cache-1', '11月周报缓存汇总', 'C# 缓存策略总结', '2026-10-01T00:00:00.000Z'],
+      ['e-cache-2', '缓存排查笔记', '线上缓存排查', '2026-10-02T00:00:00.000Z'],
+    ]) {
+      skewDb.prepare(`INSERT INTO entries (id, title, conclusion, points, type, as_of, may_expire, status, featured, created_at, updated_at) VALUES (?,?,?,'[]','method','2026-10-02',0,'published',1,?,?)`).run(id, title, body, ts, ts);
+      skewDb.prepare('INSERT INTO entries_fts (entry_id, body) VALUES (?,?)').run(id, `${title}\n${body}`);
+    }
+    for (let i = 0; i < 200; i++) {
+      const qid = `qa-noise-${String(i).padStart(4, '0')}`;
+      skewDb.prepare('INSERT INTO public_qa (id, question, answer, asked_on, url, visitor) VALUES (?,?,?,?,?,1)').run(qid, `无关问题 ${i}`, `无关答案 ${i}`, '2026-10-01', `/qa/${qid}`);
+      skewDb.prepare('INSERT INTO public_qa_fts (qa_id, body) VALUES (?,?)').run(qid, `无关问题 ${i}\n无关答案 ${i}`);
+    }
+    assert.equal((await searchCorpus(skewSql, '2026-11 缓存', 'featured')).entries.length, 2);
+    // Empty-probe multi-short query shares cross-table short-pool N on skewed tables (E=2, QA=200).
+    assert.deepEqual((await searchCorpus(skewSql, 'C# 排障', 'featured')).entries.map(e => e.id), ['e-cache-1']);
+    assert.deepEqual(await searchCorpus(skewSql, '未闻 缓存', 'featured'), { entries: [], qa: [] });
+    skewDb.close();
+
+    const edgeDb = openMigratedDb();
+    const edgeSql = d1Sql(fakeD1(edgeDb));
+    const put = (id: string, title: string, conclusion: string, points: string[], ts: string) => {
+      edgeDb.prepare(`INSERT INTO entries (id, title, conclusion, points, type, as_of, may_expire, status, featured, created_at, updated_at) VALUES (?,?,?,?,'method','2026-10-02',0,'published',1,?,?)`).run(id, title, conclusion, JSON.stringify(points), ts, ts);
+      edgeDb.prepare('INSERT INTO entries_fts (entry_id, body) VALUES (?,?)').run(id, `${title}\n${conclusion}\n${points.join('\n')}`);
+    };
+    for (let i = 0; i < 278; i++) put(`bg-${i}`, `普通笔记 ${i}`, `常规工程文档内容 ${i}`, [], '2026-10-01T00:00:00.000Z');
+    for (let i = 0; i < 20; i++) put(`prep-${i}`, `秋招后端怎么准备 ${i}`, `后端校招面经与八股复习清单 ${i}`, [], `2026-10-10T00:${String(i).padStart(2, '0')}:00.000Z`);
+    put('qa-dev', '测开面经汇总', '测试开发（测开）常见面经与自动化框架题', [], '2026-10-15T12:00:00.000Z');
+    put('doc-spam', '容器网络', '容器网络 '.repeat(30), [], '2026-10-15T12:01:00.000Z');
+    put('doc-good', '深度指南', '关于容器网络与路由配置和故障排查', [
+      '这是一篇非常非常长的完整技术文章说明系统背景与前置概念。'.repeat(25),
+      '继续补充大量详细架构原理与实现细节说明。'.repeat(25),
+      '容器网络 路由配置 故障排查',
+    ], '2026-10-15T12:02:00.000Z');
+    assert.equal((await searchCorpus(edgeSql, '怎么准备 测开 面经', 'featured')).entries[0]?.id, 'qa-dev');
+    assert.deepEqual((await searchCorpus(edgeSql, '容器网络 路由配置 故障排查 实战经验', 'featured')).entries.map(e => e.id), ['doc-good']);
+    assert.deepEqual((await searchCorpus(edgeSql, '容器网络 路由配置 故障排查 实战经验', 'featured', { mode: 'fast' })).entries.map(e => e.id), ['doc-good']);
+    edgeDb.close();
+  }
+
+  // 6. Scope-isolated DF (private/draft rows never distort visitor DF) & N = 1200 OOV threshold drift regression.
+  {
+    const scopeDb = openMigratedDb();
+    const scopeSql = d1Sql(fakeD1(scopeDb));
+    scopeDb.exec('BEGIN');
+    for (let i = 0; i < 20; i++) {
+      const id = `priv-star-${i}`;
+      scopeDb.prepare(`INSERT INTO entries (id, title, conclusion, points, type, as_of, may_expire, status, featured, created_at, updated_at) VALUES (?,?,?,'[]','method','2026-10-02',0,'published',0,?,?)`)
+        .run(id, `星辰引擎内部说明 ${i}`, `星辰引擎私有部署细节 ${i}。`, '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z');
+      scopeDb.prepare('INSERT INTO entries_fts (entry_id, body) VALUES (?,?)').run(id, `星辰引擎内部说明 ${i}\n星辰引擎私有部署细节 ${i}。`);
+      const qid = `qa-priv-star-${String(i).padStart(2, '0')}`;
+      scopeDb.prepare('INSERT INTO public_qa (id, question, answer, asked_on, url, visitor) VALUES (?,?,?,?,?,0)')
+        .run(qid, `星辰引擎私有问答 ${i}`, `内部星辰引擎回答 ${i}`, '2026-10-01', `/qa/${qid}`);
+      scopeDb.prepare('INSERT INTO public_qa_fts (qa_id, body) VALUES (?,?)').run(qid, `星辰引擎私有问答 ${i}\n内部星辰引擎回答 ${i}`);
+    }
+    for (let i = 0; i < 20; i++) {
+      const id = `draft-star-${i}`;
+      scopeDb.prepare(`INSERT INTO entries (id, title, conclusion, points, type, as_of, may_expire, status, featured, created_at, updated_at) VALUES (?,?,?,'[]','method','2026-10-02',0,'draft',1,?,?)`)
+        .run(id, `星辰引擎草稿 ${i}`, `草稿中的星辰引擎内容 ${i}。`, '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z');
+      scopeDb.prepare('INSERT INTO entries_fts (entry_id, body) VALUES (?,?)').run(id, `星辰引擎草稿 ${i}\n草稿中的星辰引擎内容 ${i}。`);
+    }
+    scopeDb.prepare(`INSERT INTO entries (id, title, conclusion, points, type, as_of, may_expire, status, featured, created_at, updated_at) VALUES (?,?,?,'[]','method','2026-10-02',0,'published',1,?,?)`)
+      .run('pub-cache', '公开缓存指南', '服务端的缓存一致性方案。', '2026-10-15T10:00:00.000Z', '2026-10-15T10:00:00.000Z');
+    scopeDb.prepare('INSERT INTO entries_fts (entry_id, body) VALUES (?,?)').run('pub-cache', '公开缓存指南\n服务端的缓存一致性方案。');
+    scopeDb.prepare('INSERT INTO public_qa (id, question, answer, asked_on, url, visitor) VALUES (?,?,?,?,?,1)')
+      .run('qa-pub-cache', '公开缓存怎么失效', '给缓存加版本号和短 TTL。', '2026-10-15', '/qa/qa-pub-cache');
+    scopeDb.prepare('INSERT INTO public_qa_fts (qa_id, body) VALUES (?,?)').run('qa-pub-cache', '公开缓存怎么失效\n给缓存加版本号和短 TTL。');
+    scopeDb.exec('COMMIT');
+
+    assert.deepEqual(await searchCorpus(scopeSql, '星辰引擎 缓存', 'featured'), { entries: [], qa: [] });
+    assert.deepEqual(await searchCorpus(scopeSql, '星辰引擎 缓存', 'featured', { mode: 'fast' }), { entries: [], qa: [] });
+    // Accounts see published non-featured entries and non-visitor Q&A, never drafts.
+    const accHit = await searchCorpus(scopeSql, '星辰引擎', 'all');
+    assert.ok(accHit.entries.length > 0 && accHit.entries.every(e => e.id.startsWith('priv-star-')));
+    assert.ok(accHit.qa.length > 0 && accHit.qa.every(q => q.id.startsWith('qa-priv-star-')));
+    // Draft-only '星辰引擎' rows must not distort DF even for accounts (`scope = 'all'`).
+    scopeDb.exec("DELETE FROM entries WHERE id LIKE 'priv-star-%'; DELETE FROM entries_fts WHERE entry_id LIKE 'priv-star-%'; DELETE FROM public_qa WHERE id LIKE 'qa-priv-star-%'; DELETE FROM public_qa_fts WHERE qa_id LIKE 'qa-priv-star-%';");
+    assert.deepEqual(await searchCorpus(scopeSql, '星辰引擎 缓存', 'all'), { entries: [], qa: [] });
+    scopeDb.close();
+
+    // N = 1200 OOV threshold drift regression (1.25 * idf(0, N) keeps single-hit OOV pairs below 0.46 for all N).
+    const bigN = openMigratedDb();
+    const bigNSql = d1Sql(fakeD1(bigN));
+    bigN.exec('BEGIN');
+    const insEntry = bigN.prepare(`INSERT INTO entries (id, title, conclusion, points, type, as_of, may_expire, status, featured, created_at, updated_at) VALUES (?,?,?,'[]','method','2026-10-02',0,'published',1,?,?)`);
+    const insFts = bigN.prepare('INSERT INTO entries_fts (entry_id, body) VALUES (?,?)');
+    insEntry.run('prod-intro-1', '开源项目产品介绍模板规范', '如何写好开源项目的产品介绍与产品介绍模板，附怎么用示例。', '2026-10-15T10:00:00.000Z', '2026-10-15T10:00:00.000Z');
+    insFts.run('prod-intro-1', '开源项目产品介绍模板规范\n如何写好开源项目的产品介绍与产品介绍模板，附怎么用示例。');
+    for (let i = 0; i < 1199; i++) {
+      const id = `n1200-${i}`;
+      const body = `常规工程笔记 ${i}\n线上监控指标与服务配置记录，怎么用工具说明 ${i}。`;
+      insEntry.run(id, `常规工程笔记 ${i}`, `线上监控指标与服务配置记录，怎么用工具说明 ${i}。`, '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z');
+      insFts.run(id, body);
+    }
+    bigN.exec('COMMIT');
+
+    for (const oovQ of [
+      'Zorbly 产品介绍', 'Zorbly 产品介绍模板',
+      // Saturated-DF (LIMIT 64) boilerplate terms must not leak on OOV queries.
+      'Zorbly 工程笔记 监控指标 配置记录',
+      // Long OOV CJK run glued to a common suffix ('怎么用') must not dilute OOV weight.
+      '产品介绍 量子计算怎么用', '产品介绍 火星基地怎么用',
+    ]) {
+      assert.deepEqual(await searchCorpus(bigNSql, oovQ, 'featured'), { entries: [], qa: [] }, `N=1200 tool(${oovQ})`);
+      assert.deepEqual(await searchCorpus(bigNSql, oovQ, 'featured', { mode: 'fast' }), { entries: [], qa: [] }, `N=1200 fast(${oovQ})`);
+    }
+    for (const okQ of ['产品介绍', '产品介绍模板', 'v2 产品介绍', '产品介绍 工程笔记 配置记录']) {
+      assert.deepEqual((await searchCorpus(bigNSql, okQ, 'featured')).entries.map(e => e.id), ['prod-intro-1'], `N=1200 positive(${okQ})`);
+    }
+    // DF LIMIT 64 cap sanity: > 64 matching docs for '工程笔记' still returns bounded hits cleanly.
+    assert.equal((await searchCorpus(bigNSql, '工程笔记', 'featured')).entries.length, 3);
+    bigN.close();
+  }
 });

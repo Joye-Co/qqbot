@@ -14,19 +14,19 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qq-web-agent-plans-'));
 process.env.QQBOT_CONFIG_DIR = path.join(root, 'config');
 const { edgeChat } = await import('../src/web-agent/edge-chat.js');
 const { claimLock, quotaRemaining, releaseLock, takeQuota } = await import('../src/web-agent/edge-quota.js');
-const { contextCorpus, recentCorpus, searchCorpus } = await import('../src/web-agent/edge-search.js');
+const { SEARCH_SQL, contextCorpus, recentCorpus, searchCorpus } = await import('../src/web-agent/edge-search.js');
 const { deleteThreads, listWebThreads, markRead, pageEntry, pageQa, webTurns } = await import('../src/web-agent/edge-threads.js');
   const { qaIdByPrefix } = await import('../src/web-agent/card-tools.js');
   const { githubRepoStore } = await import('../src/web-agent/github-repo-cache.js');
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-type Plan = { sql: string; steps: string[] };
+type Plan = { sql: string; steps: string[]; binds: number };
 type Recorded = SqlStatement & { inner: SqlStatement; text: string; values: SqlValue[] };
 
 function recorder(sql: SqlDb, db: DatabaseSync, plans: Map<string, Plan>): SqlDb {
   const record = (s: Recorded) => {
     if (plans.has(s.text)) return;
-    plans.set(s.text, { sql: s.text, steps: (db.prepare(`EXPLAIN QUERY PLAN ${s.text}`).all(...s.values) as { detail: string }[]).map(r => r.detail) });
+    plans.set(s.text, { sql: s.text, steps: (db.prepare(`EXPLAIN QUERY PLAN ${s.text}`).all(...s.values) as { detail: string }[]).map(r => r.detail), binds: s.values.length });
   };
   const wrap = (inner: SqlStatement, text: string, values: SqlValue[] = []): Recorded => {
     const s: Recorded = {
@@ -68,6 +68,13 @@ test('edge web-agent queries use an index, and none of them is a LIKE', async ()
   await repoCache.putRawProbe?.('octo/demo', '（GitHub 匿名接口限流了，暂时读不到源码。先按 README 和用户贴出的内容回答，并说明这次没看到源码。）', now);
   assert.match((await repoCache.getRawProbe?.('octo/demo', now)) ?? '', /限流/);
   await searchCorpus(sql, '夹夹检索测试标题', 'all');
+  await searchCorpus(sql, '夹夹检索测试标题', 'all', { mode: 'fast' });
+  await searchCorpus(sql, '夹夹', 'featured');
+  await searchCorpus(sql, 'React 缓存', 'all');
+  await searchCorpus(sql, '夹夹检索测试标题 缓存', 'featured');
+  await searchCorpus(sql, 'C#12', 'featured');
+  await searchCorpus(sql, '工具结果落盘', 'featured');
+  await searchCorpus(sql, '缓存失效', 'featured');
   await searchCorpus(sql, '夹', 'featured');
   await contextCorpus(sql, [{ kind: 'entry', id: 'entry0001' }, { kind: 'qa', id: 'qa00000001' }], 'featured');
   await recentCorpus(sql, '2026-09-25', 'featured');
@@ -95,9 +102,38 @@ test('edge web-agent queries use an index, and none of them is a LIKE', async ()
 
   const like = [...plans.keys()].filter(text => /\blike\b/i.test(text));
   assert.deepEqual(like, []);
-  const scans = [...plans.values()].flatMap(p => p.steps.filter(s => /^SCAN /.test(s) && !/^SCAN CONSTANT ROW/.test(s) && !s.includes('VIRTUAL TABLE INDEX')).map(s => ({ sql: p.sql, step: s })));
+  const allowedScan = (steps: readonly string[], step: string) => {
+    if (/^SCAN CONSTANT ROW/.test(step) || /VIRTUAL TABLE INDEX \d+:M/.test(step)) return true;
+    const sub = /^SCAN \(subquery-(\d+)\)$/.exec(step);
+    return !!sub && steps.includes(`CO-ROUTINE (subquery-${sub[1]})`);
+  };
+  const scans = [...plans.values()].flatMap(p => p.steps.filter(s => /^SCAN /.test(s) && !allowedScan(p.steps, s)).map(s => ({ sql: p.sql, step: s })));
   if (process.env.PRINT_PLANS) for (const p of plans.values()) console.log(`${p.sql}\n  ${p.steps.join('\n  ')}\n`);
   assert.deepEqual(scans, []);
-  assert.ok([...plans.values()].some(p => p.steps.some(s => s.includes('VIRTUAL TABLE INDEX'))), 'FTS lookup did not use the trigram index');
+  // Cloudflare D1 limits statements to 100 bound parameters; keep every edge query well within it.
+  assert.deepEqual([...plans.values()].filter(p => p.binds > 100).map(p => ({ sql: p.sql, binds: p.binds })), []);
+  assert.equal(plans.get(SEARCH_SQL.dfEntries)?.binds, 25);
+  assert.equal(plans.get(SEARCH_SQL.dfQa)?.binds, 25);
+  // Regression guard: an unconstrained FTS5 table scan (missing `:M`) must be rejected.
+  const bareFtsSteps = (store.db.prepare('EXPLAIN QUERY PLAN SELECT COUNT(*) FROM entries_fts').all() as { detail: string }[]).map(r => r.detail);
+  assert.ok(bareFtsSteps.some(s => /^SCAN /.test(s) && !allowedScan(bareFtsSteps, s)), 'guard must reject unconstrained VIRTUAL TABLE INDEX 0: scans');
+  for (const key of ['entries', 'qa', 'dfEntries', 'dfQa', 'shortEntries', 'shortQa', 'entriesById', 'qaById', 'recent'] as const) {
+    assert.ok(plans.has(SEARCH_SQL[key]), `SEARCH_SQL.${key} was not planned`);
+  }
+  assert.ok([...plans.values()].some(p => p.steps.some(s => /VIRTUAL TABLE INDEX \d+:M/.test(s))), 'FTS lookup did not use the trigram index');
+
+  // Empty-probe (pure 2-char / multi-short) queries must skip the 24-slot DF queries altogether.
+  for (const q of ['夹夹', 'C# 排障']) {
+    const shortPlans = new Map<string, Plan>();
+    const shortSql = recorder(d1Sql(fakeD1(store.db)), store.db, shortPlans);
+    await searchCorpus(shortSql, q, 'featured');
+    assert.equal(shortPlans.has(SEARCH_SQL.dfEntries), false, `empty-probe (${q}) must skip dfEntries`);
+    assert.equal(shortPlans.has(SEARCH_SQL.dfQa), false, `empty-probe (${q}) must skip dfQa`);
+    assert.equal(shortPlans.has(SEARCH_SQL.shortEntries), true);
+    assert.equal(shortPlans.has(SEARCH_SQL.shortQa), true);
+  }
+  const overlongPlans = new Map<string, Plan>();
+  await searchCorpus(recorder(d1Sql(fakeD1(store.db)), store.db, overlongPlans), 'a'.repeat(40), 'featured');
+  assert.equal(overlongPlans.size, 0, 'overlong unprobeable ASCII token with no short runs must skip all SQL');
   store.close();
 });
