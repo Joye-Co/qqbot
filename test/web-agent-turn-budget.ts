@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createFauxCore, fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
-import { TOOL_LIMIT_RESULT, WEB_ANSWER_BUDGET_TOKENS, WEB_TOOL_CALL_LIMIT, budgetNote, toolGate, wantsDetail } from '../src/web-agent/turn-budget.js';
+import { TOOL_LIMIT_RESULT, WEB_ANSWER_BUDGET_TOKENS, WEB_TOOL_CALL_LIMIT, budgetNote, toolGate, wantsBrief, wantsDetail } from '../src/web-agent/turn-budget.js';
 import { runAgentTurn } from '../src/web-agent/edge-ask.js';
 
 // #1332: the per-turn answer-length note and tool-call cap, offline.
@@ -114,6 +114,23 @@ test('wantsDetail: negated or narrowed asks stay short, original expand asks sta
   assert.match(budgetNote('不用太详细'), /先给结论/);
   for (const q of ['完整讲一下', '完整版', '详细讲讲', '不要太简单，详细讲讲', '别太短，展开说说']) assert.equal(wantsDetail(q), true, q);
   assert.equal(wantsDetail('别展开 https://github.com/someone/project'), true, 'a repo link still earns the long form');
+});
+
+// #36: an explicit brief ask gets the brief note; the default 3-to-5-points note must not override it.
+test('budgetNote: explicit brief asks get the brief note, detail asks and negations stay out of it', () => {
+  for (const q of ['这篇讲的是什么？一句话概括', '你好，请用一句话介绍你自己', '简短回答，不要展开', '只要结论就行', 'just the conclusion, in one sentence']) {
+    assert.equal(wantsBrief(q), true, q);
+    assert.match(budgetNote(q), /只给结论/);
+    assert.doesNotMatch(budgetNote(q), /3～5 点/);
+  }
+  assert.equal(wantsBrief('Redis 和 Memcached 有什么区别'), false);
+  assert.match(budgetNote('Redis 和 Memcached 有什么区别'), /3～5 点/);
+  for (const q of ['不要一句话概括，详细讲讲', '别简短，展开说说']) {
+    assert.equal(wantsDetail(q), true, q);
+    assert.match(budgetNote(q), /需要展开/);
+  }
+  assert.equal(wantsBrief('不用一句话概括'), false);
+  assert.match(budgetNote('不用一句话概括'), /3～5 点/);
 });
 
 test('wantsDetail: 完整地介绍 / 具体的步骤 / 具体咋做 expand; look-alike questions stay short', () => {
