@@ -1164,3 +1164,115 @@ test('answer sources list one concrete question and distinguish short titles (#1
   assert.equal(fromSearch.length, 1);
   assert.equal(fromSearch[0]?.url, '/qa/8ff63f48-metabot');
 });
+
+test('/api/agent/chat resolves and flushes SSE chunks while ask() is still pending, then writes done and turnLog', async () => {
+  const { store } = open();
+  const env = agentEnv(store.db);
+  const logs: { id: string; status: string; answer?: string }[] = [];
+  const bg: Promise<unknown>[] = [];
+  let releaseAsk!: () => void;
+  const gate = new Promise<void>(resolve => { releaseAsk = resolve; });
+  let askDone = false;
+
+  const ask = async (input: { hooks: { onStatus(p: 'thinking' | 'search'): void; onText(d: string): void } }) => {
+    input.hooks.onStatus('thinking');
+    input.hooks.onText('先给结论，');
+    await gate;
+    input.hooks.onText('再补细节。');
+    askDone = true;
+    return { text: '先给结论，再补细节。' };
+  };
+
+  const res = await handleWebAgent(new Request(`https://${HOST}/api/agent/chat`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.77' },
+    body: JSON.stringify({ message: '流式响应测试' }),
+  }), env, {
+    now: () => NOW,
+    ask: ask as never,
+    turnLog: async log => { logs.push({ id: log.id, status: log.status, answer: log.answer }); },
+    waitUntil: p => { bg.push(p); },
+  });
+
+  // Response must resolve before ask() completes.
+  assert.equal(askDone, false);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type') ?? '', /text\/event-stream/);
+  assert.equal(bg.length, 1);
+
+  const reader = res.body!.getReader();
+  const dec = new TextDecoder();
+  let seen = '';
+  while (!seen.includes('event: status') || !seen.includes('先给结论，')) {
+    const chunk = await reader.read();
+    assert.equal(chunk.done, false);
+    seen += dec.decode(chunk.value, { stream: true });
+  }
+  // First status + delta chunks arrived while ask() is still pending.
+  assert.equal(askDone, false);
+  assert.match(seen, /event: status\ndata: \{"phase":"thinking"\}/);
+  assert.match(seen, /event: delta\ndata: \{"text":"先给结论，"\}/);
+
+  // Release ask() and drain the rest of the stream.
+  releaseAsk();
+  for (;;) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    seen += dec.decode(chunk.value, { stream: true });
+  }
+  seen += dec.decode();
+  assert.equal(askDone, true);
+  assert.match(seen, /event: done/);
+  assert.match(seen, /先给结论，再补细节。/);
+  await Promise.all(bg);
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0]?.status, 'ok');
+  assert.equal(logs[0]?.answer, '先给结论，再补细节。');
+  store.close();
+});
+
+test('/api/agent/chat handles unexpected ask() rejections cleanly before and after stream opens', async () => {
+  const { store } = open();
+  const env = agentEnv(store.db);
+
+  // 1. Rejection before any SSE event -> 502 JSON, no unhandled rejection.
+  const bgBefore: Promise<unknown>[] = [];
+  const before = await handleWebAgent(new Request(`https://${HOST}/api/agent/chat`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.78' },
+    body: JSON.stringify({ message: '流开启前抛错' }),
+  }), env, {
+    now: () => NOW,
+    ask: async () => { throw new Error('boom before stream'); },
+    waitUntil: p => { bgBefore.push(p); },
+  });
+  assert.equal(before.status, 502);
+  assert.deepEqual(await before.json(), { error: '夹夹暂时没有回答，请稍后再试', code: 'failed' });
+  await Promise.all(bgBefore);
+
+  // 2. Rejection after SSE stream opens -> SSE error event and clean stream close.
+  const bgAfter: Promise<unknown>[] = [];
+  let failAsk!: () => void;
+  const gate = new Promise<void>(resolve => { failAsk = resolve; });
+  const afterRes = await handleWebAgent(new Request(`https://${HOST}/api/agent/chat`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.79' },
+    body: JSON.stringify({ message: '流开启后抛错' }),
+  }), env, {
+    now: () => NOW,
+    ask: (async (input: { hooks: { onStatus(p: 'thinking' | 'search'): void } }) => {
+      input.hooks.onStatus('thinking');
+      await gate;
+      throw new Error('boom after stream');
+    }) as never,
+    waitUntil: p => { bgAfter.push(p); },
+  });
+  assert.equal(afterRes.status, 200);
+  assert.match(afterRes.headers.get('content-type') ?? '', /text\/event-stream/);
+  failAsk();
+  const body = await afterRes.text();
+  assert.match(body, /event: status\ndata: \{"phase":"thinking"\}/);
+  assert.match(body, /event: error\ndata: \{"code":"failed"\}/);
+  await Promise.all(bgAfter);
+  store.close();
+});
