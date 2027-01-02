@@ -553,6 +553,19 @@ test("#976: a strict image read is checked and uploaded under this group's image
   assert.equal(typeof media.status().lastUploadAt, "string");
 });
 
+test("images and documents near the 15 MB limit pass the base64 check", async () => {
+  const { media, lines } = urlUploader(new Bucket(), () => new Response(PNG));
+  const bytes = Buffer.concat([PNG, Buffer.alloc(14 * 1024 * 1024, 7)]);
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const data = { size: bytes.length, sha256, base64: bytes.toString("base64") };
+  const picture = await rewriteMediaResult({ ...strictImage({ version: "qqbot-strict-image-v1", ...data }), media });
+  assert.equal(picture.data.r2Key, `group-images/${GROUP}/${sha256}`);
+  const file = await rewriteMediaResult({ action: "qqbot_strict_document_read", params: { chat_type: "group", chat_id: GROUP }, result: { code: "OK", data }, media });
+  assert.equal(file.data.error, undefined);
+  assert.equal(file.data.sha256, sha256);
+  assert.deepEqual(lines, []);
+});
+
 test("#976: a strict image read with bad bytes, a wrong size or hash, or no group is not uploaded and says why", async () => {
   const { media, uploads, lines } = urlUploader(new Bucket(), () => new Response(PNG));
   const good = { version: "qqbot-strict-image-v1", size: PNG.length, sha256: IMAGE_SHA, base64: IMAGE_B64 };

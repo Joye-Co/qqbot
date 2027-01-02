@@ -608,7 +608,8 @@ async function rewriteDocument(params, result, media) {
 }
 
 function decodeBase64(text) {
-  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(text)) return null;
+  // No repeated group here: V8 overflows its stack on one past about 4 MB of text.
+  if (text.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(text)) return null;
   const bytes = Buffer.from(text, "base64");
   return bytes.length ? bytes : null;
 }
