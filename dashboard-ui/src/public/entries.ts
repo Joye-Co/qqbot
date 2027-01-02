@@ -7,8 +7,8 @@ import { excerpt } from './present.ts'
 export type EntryCardData = { href: string; type: string; label: string; date: string; stale: boolean; title: string; gist: string; topic: string | null }
 
 /** Card fields: the date shown is when the information was current (asOf), not when it was edited. */
-export const entryCard = (e: PublicEntry): EntryCardData => ({
-  href: entryHref(e.id, e.path), type: e.type, label: typeLabel(e.type), date: asOfLabel(e.asOf), stale: e.mayExpire,
+export const entryCard = (e: PublicEntry, now = new Date()): EntryCardData => ({
+  href: entryHref(e.id, e.path), type: e.type, label: typeLabel(e.type), date: asOfLabel(e.asOf, now), stale: e.mayExpire,
   title: e.title, gist: excerpt(e.conclusion, 90), topic: e.topic?.name ?? null,
 })
 
