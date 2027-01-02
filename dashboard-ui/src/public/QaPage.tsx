@@ -409,10 +409,10 @@ function Thread({ id, onSpeaker, onIndex, onList }: { id: string; onSpeaker: (na
                 </div>
               </div>
             </section>
+            <ContentFeedback type="问答" id={qa.id} title={publicText(qa.question.text)} isAdmin={isAdmin} />
             <PublicDiscussionList answerId={qa.answer.id} />
             {context && <section aria-label="私下问夹夹" className="flex flex-col gap-3 border-t pt-6"><AskChips context={context} /><p className="text-sm text-muted-foreground">这里是仅自己可见的 AI 对话，不会发布到公开讨论。</p></section>}
             {linked.length > 0 && <LinkedEntries entries={linked} />}
-            <ContentFeedback type="问答" id={qa.id} title={publicText(qa.question.text)} isAdmin={isAdmin} />
             <p className="text-[13px] leading-relaxed text-muted-foreground">{qa.linkedBy === 'recorded' ? '按原始讨论关联。' : '旧记录按提问人和时间关联。'}提问人可以联系管理员申请撤回这段原始讨论。</p>
             <McpEntry />
           </> : note ? <>

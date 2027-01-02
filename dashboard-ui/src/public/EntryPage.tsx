@@ -95,6 +95,7 @@ export function EntryPage({ id }: { id: string }) {
                 </section>
               )}
               {entry.discussion && <Sides discussion={entry.discussion} />}
+              <ContentFeedback type="条目" id={entry.id} title={entry.title} isAdmin={isAdmin} />
               <section className="flex flex-col gap-3.5">
                 <h2 id="entry-sources" className="scroll-mt-24 font-heading text-2xl">原始讨论与来源</h2>
                 <div className="flex flex-col gap-5 rounded-[20px] border bg-card px-6 py-5.5">
@@ -103,7 +104,6 @@ export function EntryPage({ id }: { id: string }) {
                 <Revisions revisions={entry.revisions} />
               </section>
               {context && <section aria-label="私下问夹夹" className="flex flex-col gap-3 border-t pt-6"><AskChips context={context} /><p className="text-sm text-muted-foreground">这里是仅自己可见的 AI 对话，不会发布到公开讨论。</p></section>}
-              <ContentFeedback type="条目" id={entry.id} title={entry.title} isAdmin={isAdmin} />
               <McpEntry />
             </article>
             <aside className="flex flex-[1_1_320px] flex-col gap-5">
