@@ -45,7 +45,7 @@ export const CLOUD_IMAGE_SKIPPED = "[引用里的图片：超过本轮 3 张的�
  * Read one turn's reference segments. `room` is how many more images see_image may take this turn;
  * a quoted image past it is marked as not read, like the bot past its four.
  */
-export async function turnReferences(turn: { groupId: string; turnId: string; userId?: string; replyIds?: unknown[]; forwards?: unknown[] }, opts: { act?: ActFn; restricted: boolean; room: number; now?: () => number; warn?: (message: string) => void }): Promise<TurnReferences> {
+export async function turnReferences(turn: { groupId: string; turnId: string; userId?: string; replyIds?: unknown[]; forwards?: unknown[] }, opts: { act?: ActFn; restricted: boolean; room: number; ownAnswer?: (messageId: string) => Promise<string | undefined>; now?: () => number; warn?: (message: string) => void }): Promise<TurnReferences> {
   // Quotes first, then forwards: a QQ message carries at most one quote, and it leads the message.
   const replies = (Array.isArray(turn.replyIds) ? turn.replyIds : []).filter((id): id is string => typeof id === "string" && id.length > 0).slice(0, 2)
     .map(id => ({ type: "reply", data: { id } }));
@@ -58,6 +58,8 @@ export async function turnReferences(turn: { groupId: string; turnId: string; us
   const result = await walkReferences<string>(ev, "group", {
     restricted: opts.restricted,
     request: (action, params, timeoutMs) => opts.act ? opts.act(action, params, timeoutMs) : Promise.reject(new Error("引用不可用")),
+    // NapCat cannot expand a merged forward the bot sent itself, so its text comes from our own archive.
+    recoverOwn: async (_msg, replyId, allowForward) => allowForward ? opts.ownAnswer?.(String(replyId)).catch(() => undefined) : undefined,
     // Only images of a directly quoted same-chat message come here; origin.messageId is that message (reference-walk.ts).
     onImage(data, origin) {
       const file = typeof data?.file === "string" && data.file ? data.file : data?.file_id;

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createFauxCore, fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { turnReferences, type ActFn } from "../src/group-agent/references.js";
+import { answerTextOf, recordAnswerMessages } from "../src/group-agent/answer-feedback.js";
 import { GroupAgent } from "../src/group-agent/object.js";
 import { runGroupTurn } from "../src/group-agent/loop.js";
 import { MemoryGroupSessionStore } from "../src/group-agent/session-store.js";
@@ -84,6 +85,30 @@ test("#881: quotes and forwards read in the cloud carry framed untrusted referen
   }
   assert.match((await turnReferences(turn(SCENES["someone else's message"].refs), { ...fixtures(SCENES["someone else's message"].table), restricted: false, room: 3 })).prompt, /内存泄漏/);
   assert.match((await turnReferences(turn(SCENES["a merged forward"].refs), { ...fixtures(SCENES["a merged forward"].table), restricted: false, room: 3 })).prompt, /群友甲.*第一条/s);
+});
+
+test("a quoted merged forward of the bot's own is read from the archive when NapCat cannot expand it", async () => {
+  const raw = new DatabaseSync(":memory:");
+  for (const file of ["0059_group_answer_messages.sql", "0050_group_messages.sql"]) raw.exec(readFileSync(`gateway/migrations/${file}`, "utf8"));
+  const sql = nodeSql(raw), at = "2026-12-20T01:00:00.000Z", grp = "g-aaaaaaaaaaaa";
+  const save = (n: number, turnId: string, body: string, privateKnowledge = 0) => raw.prepare(`INSERT INTO group_messages (group_id, id, at, day, role, user_id, text, turn_id, private_knowledge, source, ingested_at)
+    VALUES (?, ?, ?, ?, 'bot', ?, ?, ?, ?, 'ingest', ?)`).run(Number(GROUP), String(n).padStart(24, "0"), at, at.slice(0, 10), Number(SELF), body, turnId, privateKnowledge, at);
+  save(1, "t1", "闭包在调用结束后就释放了。");
+  save(2, "t2", "只给提问人的内部资料", 1);
+  await recordAnswerMessages(sql, grp, "t1", ["71"], at);
+  await recordAnswerMessages(sql, grp, "t2", ["72"], at);
+  const ownAnswer = (messageId: string) => answerTextOf(sql, { grp, groupId: GROUP, messageId });
+  const { act } = fixtures(Object.fromEntries(["71", "72", "73"].map(id => [`get_msg:${id}`, groupMsg(SELF, [fwd(`res-${id}`)])])));
+  const read = async (id: string, restricted = false) => (await turnReferences(turn([reply(id)]), { act, ownAnswer, restricted, room: 3 })).prompt;
+  const own = await read("71");
+  assert.match(own, /闭包在调用结束后就释放了/);
+  assert.doesNotMatch(own, /读取失败/);
+  const hidden = await read("72");
+  assert.match(hidden, /读取失败或超时/);
+  assert.doesNotMatch(hidden, /内部资料/);
+  assert.match(await read("73"), /读取失败或超时/, "a forward that is not a recorded answer stays unread");
+  assert.doesNotMatch(await read("71", true), /闭包/, "a protected group still reads no forwarded body");
+  assert.equal(await answerTextOf(sql, { grp: "g-bbbbbbbbbbbb", groupId: GROUP, messageId: "71" }), undefined);
 });
 
 test("#881: another group's message, a failed read and no router are marked, never read", async () => {
