@@ -67,7 +67,7 @@ function ClientConfigs({ secret, endpoint }: { secret: string; endpoint: string 
 /** Account settings (#1296): make, see and revoke the keys that let Cursor, Claude Code and other agent tools use this
  * account's quota and its own questions. The key shows once, right after it is made. Hidden until the Worker answers
  * (a visitor, or the group not switched on here). */
-export function McpKeysCard({ className = '' }: { className?: string }) {
+export function McpKeysCard({ className = '', onMcpPage = false }: { className?: string; onMcpPage?: boolean }) {
   const [list, setList] = useState<McpKeyList | null>(null)
   const [fresh, setFresh] = useState<string | null>(null)
   const [label, setLabel] = useState('')
@@ -119,10 +119,10 @@ export function McpKeysCard({ className = '' }: { className?: string }) {
 
   const room = canCreate(list)
   return (
-    <section className={`flex flex-col gap-4 rounded-[24px] border bg-card px-7 py-6 ${className}`}>
+    <section id={onMcpPage ? undefined : 'mcp-keys'} className={`flex scroll-mt-24 flex-col gap-4 rounded-[24px] border bg-card px-7 py-6 ${className}`}>
       <div className="flex flex-col gap-1">
         <span className="font-heading text-[22px]">MCP key</span>
-        <span className="text-sm leading-relaxed text-muted-foreground">给 Cursor、Claude Code、Codex 这类 agent 工具用。在请求头里放 key，它就以你的账号提问、读你自己的问答，用的是你账号的额度。{mcpOn && <a href="/mcp" className="ml-1 font-bold text-foreground underline underline-offset-2">怎么接入</a>}</span>
+        <span className="text-sm leading-relaxed text-muted-foreground">给 Cursor、Claude Code、Codex 这类 agent 工具用。在请求头里放 key，它就以你的账号提问、读你自己的问答，用的是你账号的额度。{mcpOn && !onMcpPage && <a href="/mcp" className="ml-1 font-bold text-foreground underline underline-offset-2">怎么接入</a>}</span>
       </div>
       {list.quota && (
         <div data-testid="mcp-quota" className={`flex flex-col gap-1 rounded-2xl border px-4 py-3 text-sm leading-relaxed ${quotaExhausted(list.quota) ? 'border-destructive bg-destructive/10' : ''}`}>
