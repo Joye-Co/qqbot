@@ -33,7 +33,7 @@ import { D1GroupSessionStore, MemoryGroupSessionStore, type Delivery, type Finis
 import { deliveryFailure, routerDelivery, type DeliverFn, type DeliveryResult, type RouterNamespace } from "./deliver.js";
 import { d1Sql, type D1Like } from "../db/sql.js";
 import { r2SegmentBucket, type R2BindingLike, type SegmentBucket } from "../sessions/r2-segments.js";
-import { applyGroupFeedback, recordAnswerMessages } from "./answer-feedback.js";
+import { applyGroupFeedback, answerTextOf, recordAnswerMessages } from "./answer-feedback.js";
 import { feedbackIntent } from "../answer-feedback-rules.js";
 import { GroupIngest, IngestStageError, botEntry, entriesFromEvent, groupList, ingestFailureLog } from "./ingest.js";
 import { messageMeta } from "./group-messages.js";
@@ -357,7 +357,7 @@ export class GroupAgent {
       ...(toolDeps.sql ? { summaryFor: (input: GroupTurnInput, clock: TurnClock) => carriedSummary(toolDeps.sql!, input.groupId, clock) } : {}),
       // #1036: the turn's images are read before the model is called, from the relay's R2 copy or else through the router.
       ...(toolDeps.media ? { imageReaderFor: (input: GroupTurnInput) => imageReader({ groupId: input.groupId, media: toolDeps.media!, ...(toolDeps.router ? { router: toolDeps.router } : {}), ...(messageImages ? { index: messageImages } : {}), ...(options.now ? { now: options.now } : {}) }) } : {}),
-      referencesFor: async (input: GroupTurnInput, room: number) => turnReferences(input, { act, restricted: protectedGroup(await stateFor(input), input.groupId), room, now: options.now }),
+      referencesFor: async (input: GroupTurnInput, room: number) => turnReferences(input, { act, restricted: protectedGroup(await stateFor(input), input.groupId), room, ownAnswer: id => this.ownAnswer(input.groupId, id), now: options.now }),
       log,
       ...(this.traces ? { traces: this.traces } : {}),
       store: this.store,
@@ -544,6 +544,12 @@ export class GroupAgent {
       const grp = await this.label(input.groupId);
       if (grp) await recordAnswerMessages(this.settingsSql, grp, input.turnId, ids, new Date(this.deps.now?.() ?? Date.now()).toISOString());
     } catch { this.deps.log?.("group_feedback_failed", { stage: "message" }); }
+  }
+
+  /** The saved text of a quoted bot answer, by the message id it was sent as. */
+  private async ownAnswer(groupId: string, messageId: string): Promise<string | undefined> {
+    const grp = this.settingsSql ? await this.label(groupId) : undefined;
+    return grp ? answerTextOf(this.settingsSql!, { grp, groupId, messageId }) : undefined;
   }
 
   /**
